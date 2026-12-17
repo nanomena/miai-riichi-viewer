@@ -73,6 +73,14 @@ test('Electron reuses one viewer, isolates windows and drains on quit', { timeou
     const position = () => viewer.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getPosition());
     await viewer.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setPosition(20, 20));
     const [x, y] = await position();
+    page.on('console', message => console.log(message.text()));
+    await page.evaluate(() => {
+      for (const name of ['pointerdown', 'pointermove', 'pointerup', 'lostpointercapture', 'gotpointercapture']) {
+        window.addEventListener(name, e => console.log(JSON.stringify([
+          name, e.target.tagName, e.clientX, e.clientY, e.screenX, e.screenY, screenX, screenY, document.visibilityState,
+        ])));
+      }
+    });
     const size = () => page.evaluate(() => [innerWidth, innerHeight]);
     const before = await size();
     async function drag(left, top, dx, dy) {
@@ -82,6 +90,8 @@ test('Electron reuses one viewer, isolates windows and drains on quit', { timeou
       await page.mouse.up();
     }
     async function moved(left, top) {
+      console.log('expected', left, top, 'window', await position(), 'page', await page.evaluate(() =>
+        [screenX, screenY, innerWidth, innerHeight, document.hasFocus()]));
       await page.waitForFunction(([x, y]) => screenX === x && screenY === y, [left, top]);
       assert.deepEqual(await size(), before, 'moving the window preserves its content size');
     }
