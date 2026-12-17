@@ -57,6 +57,15 @@ jobs:
           python scripts/riichi_table_sounds.py
           npm run build
 
+      - name: Enable Chromium sandboxing for Electron and portable test builds
+        run: |
+          sudo apparmor_parser -r <<EOF
+          abi <abi/4.0>,
+          profile viewer-tests "$PWD/node_modules/{electron/dist/electron,viewer-*/Viewer}" flags=(unconfined) {
+            userns,
+          }
+          EOF
+
       - name: Run desktop tests under Xvfb
         env:
           DEBUG: pw:browser
