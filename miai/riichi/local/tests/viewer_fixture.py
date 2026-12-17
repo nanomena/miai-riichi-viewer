@@ -36,6 +36,8 @@ assert sys.argv[7:] == ['--models', str(data / 'models')]
 
 @asynccontextmanager
 async def lifespan(app):
+    if (data / 'hold').exists():
+        assert sys.stdin.buffer.read(1) == b''
     (data / 'warmed').touch()
     try:
         yield

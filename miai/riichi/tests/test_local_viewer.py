@@ -17,12 +17,13 @@
 """Private package installation and the assembled offline server with constructed model owners."""
 
 import asyncio
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 from dataclasses import replace
 import hashlib
 from itertools import count
 import json
 import socket
+from threading import Barrier
 import time
 from types import SimpleNamespace
 
@@ -90,6 +91,40 @@ def test_offline_model_set_is_installed_atomically_and_checked_on_reopen(tmp_pat
     (config['checkpoint'] / config['mikiri_models']['3']).write_bytes(b'corrupt')
     with pytest.raises(ValueError, match = 'Wrong digest'):
         packages.verify(config, expected)
+
+
+@pytest.mark.parametrize('fail', [False, True])
+def test_distinct_packages_load_together_and_close_once(tmp_path, monkeypatch, fail):
+    from miai.riichi.pool_descriptor import load_models
+    from riichi_runtime.game.mikiri_model import MikiriModel
+    from riichi_runtime.game.table_rules import TABLES
+
+    config = packages.settings(tmp_path, tmp_path / 'models', '2612')
+    keys = {filename: key for key, filename in config['mikiri_models'].items()}
+    together = Barrier(len(keys), timeout = 5)
+    closed = []
+
+    def load(path, *, library, with_outcome):
+        key = keys[path.name]
+        together.wait()
+        if fail and key == '3':
+            raise ValueError('broken model')
+        players = int(key[0])
+        return SimpleNamespace(players = players, identity = SimpleNamespace(encoding = TABLES[players].encoding),
+                               close = lambda: closed.append(key))
+
+    monkeypatch.setattr(MikiriModel, 'load', load)
+    with ExitStack() as handles:
+        if fail:
+            with pytest.raises(ValueError, match = 'broken model'):
+                load_models(config, handles, with_outcome = "available")
+        else:
+            models = load_models(config, handles, with_outcome = "available")
+            assert models[3, 'A'] is models[3, 'C']
+            assert models[4, 'A'] is models[4, 'C']
+            assert models[4, 'A'] is not models[4, 'H']
+        assert closed == []
+    assert closed == (['4H', '4'] if fail else ['4H', '4', '3'])
 
 
 class ProjectedEvents(EventCodec):
@@ -207,7 +242,24 @@ def local_page(viewer_server):
     return opened
 
 
-def test_desktop_owner_receives_the_local_viewer_only_after_listening(viewer_server):
+def test_desktop_owner_receives_the_local_viewer_only_after_listening(viewer_server, monkeypatch):
+    together = Barrier(2, timeout = 5)
+    warmed = []
+    assemble = viewer.assemble_review_model
+
+    def checked(models, handles):
+        analysis = assemble(models, handles)
+
+        def reviewer(hand, seat, bot):
+            together.wait()
+            result = analysis.reviewer(hand, seat, bot)
+            warmed.append(len(hand.names))
+            return result
+
+        return replace(analysis, reviewer = reviewer)
+
+    monkeypatch.setattr(viewer, 'assemble_review_model', checked)
+
     async def run():
         owner, child = socket.socketpair()
         with owner, child, viewer_server() as (game, _):
@@ -217,6 +269,7 @@ def test_desktop_owner_receives_the_local_viewer_only_after_listening(viewer_ser
                 reader, writer = await asyncio.open_connection(sock = owner)
                 try:
                     port = int.from_bytes(await reader.readexactly(2), 'big')
+                    assert sorted(warmed) == [3, 4]
                     response, request = await asyncio.open_connection('127.0.0.1', port)
                     request.write(b'GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n')
                     await request.drain()

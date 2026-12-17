@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 import json
 from pathlib import Path
@@ -27,7 +28,7 @@ import time
 from typing import Literal
 
 from miai.riichi.messages import REVIEW_QUEUES
-from miai.riichi.model_packages import library_path, load_packages, packages
+from miai.riichi.model_packages import bind_packages, library_path, package_paths, packages
 from miai.riichi.review_store import index_entry
 from miai.riichi.review_requests import EDITED, PACE, PACE_RUNS, SIMULATION
 from miai.server.broker.jobs import JobTable
@@ -69,12 +70,18 @@ def load_models(config: dict, stack: ExitStack, *, with_outcome: bool | Literal[
 
     library = MikiriLibrary(library_path(config))
 
-    def load(path: Path):
+    def load(path: Path, owner: ExitStack) -> MikiriModel:
         model = MikiriModel.load(path, library = library, with_outcome = with_outcome)
-        stack.callback(model.close)
+        owner.callback(model.close)
         return model
 
-    return load_packages(config, load)
+    # Each load owns its cleanup list. Join every worker before the outer stack
+    # can close any handles, including when another package fails to load.
+    with ThreadPoolExecutor() as loader:
+        pending = {key: loader.submit(load, path, stack.enter_context(ExitStack()))
+                   for key, path in package_paths(config).items()}
+        loaded = {key: future.result() for key, future in pending.items()}
+    return bind_packages(config, loaded)
 
 
 def model_hashes(models: dict) -> dict[str, dict[str, str]]:

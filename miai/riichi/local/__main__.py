@@ -27,7 +27,7 @@ import os
 from pathlib import Path
 import sqlite3
 import time
-from typing import AsyncIterator, Iterator
+from typing import AsyncIterator, Callable, Iterator
 
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
@@ -143,11 +143,16 @@ async def workers(runtime: LocalRuntime, client: LocalClient, rooms: LocalRooms,
             stack.callback(monitor.cancel)
 
         await start(await stack.enter_async_context(preparation_pool(runtime, client, worker, make_handlers = partial(DesktopPrepare, engines = engines))))
-        def warm_review() -> None:
+
+        def warm_review(map_hands: Callable) -> None:
+            from riichi_runtime.game.tenhou6 import TenhouGame
             from miai.riichi.worker.warmup import samples
 
-            for players, hand in samples(first_hand = True):
+            def warm(sample: tuple[int, TenhouGame]) -> None:
+                players, hand = sample
                 analysis.reviewer(hand, 0, analysis.library.bots(players)[0])
+
+            map_hands(warm, samples(first_hand = True))
 
         for pool, warm_up in (('review', warm_review), ('edit', None)):
             await start(await stack.enter_async_context(analysis_pool(

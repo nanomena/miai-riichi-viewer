@@ -16,7 +16,7 @@
 # Reserved.
 """Locate the engine and inspect package metadata without loading model weights."""
 
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from pathlib import Path
 
 
@@ -33,15 +33,18 @@ def bindings(config: dict) -> Iterator[tuple[tuple[int, str], str]]:
             yield (int(size), bot), key
 
 
-def load_packages(config: dict, load: Callable[[Path], object]) -> dict:
+def package_paths(config: dict) -> dict[str, Path]:
+    """Distinct packages in first-use order, even when several bots share one."""
+    root = Path(config["checkpoint"])
+    return {key: root / config["mikiri_models"][key] for _, key in bindings(config)}
+
+
+def bind_packages(config: dict, loaded: dict) -> dict:
     from riichi_runtime.game.table_rules import TABLES
 
-    loaded = {}
     models = {}
     for route, key in bindings(config):
         players, _ = route
-        if key not in loaded:
-            loaded[key] = load(Path(config["checkpoint"]) / config["mikiri_models"][key])
         model = loaded[key]
         if model.players != players or model.identity.encoding != TABLES[players].encoding:
             raise ValueError(f'Expected a {players}-player Mikiri model for {TABLES[players].encoding}.')
@@ -52,7 +55,7 @@ def load_packages(config: dict, load: Callable[[Path], object]) -> dict:
 def packages(config: dict) -> dict:
     from riichi_runtime.game.mikiri_descriptor import describe_mikiri_package
 
-    return load_packages(config, describe_mikiri_package)
+    return bind_packages(config, {key: describe_mikiri_package(path) for key, path in package_paths(config).items()})
 
 
 def warmup_routes(models: dict) -> list[tuple[int, str]]:

@@ -64,7 +64,7 @@ def assemble_review_model(models: dict, stack: ExitStack) -> ReviewModel:
 
 @asynccontextmanager
 async def analysis_pool(runtime: Runtime, client: BrokerClient, worker_id: str, *, pool_name: str,
-                        model: ReviewModel, warm_up: Callable[[], None] | None, make_handlers: Callable) -> AsyncIterator[PoolProcess]:
+                        model: ReviewModel, warm_up: Callable[[Callable], None] | None, make_handlers: Callable) -> AsyncIterator[PoolProcess]:
     """Borrow the model until consumers drain. A shared process warms it once across its pools."""
     from riichi_runtime.game.mjai_history import OwnDraws
     from riichi_runtime.game.review import review_workers
@@ -93,7 +93,7 @@ async def analysis_pool(runtime: Runtime, client: BrokerClient, worker_id: str, 
         state = dict(contract_fields(contracts), pid = os.getpid(), models = model.hashes, queues = queues)
         def warmed() -> None:
             if warm_up is not None:
-                warm_up()
+                warm_up(map_hands)
             store.repair(game.jobs, pool.queues)
         worker = Worker(client, pool_name, worker_id, jobs = game.jobs, faults = game.faults,
             handlers = callbacks, warm_up = warmed, identity = pool_identity(model.hashes), state = state, schemas = runtime.schemas)

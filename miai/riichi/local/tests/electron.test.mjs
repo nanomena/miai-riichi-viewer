@@ -26,10 +26,20 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { checkout } from '../viewer.mjs';
 
+const fixture = fileURLToPath(new URL('./viewer_fixture.py', import.meta.url));
+
+test('a second launch cannot show the hidden window during warm-up and quit drains it', { timeout: 30000 }, async t => {
+  const data = mkdtempSync(join(tmpdir(), 'viewer-warmup-'));
+  t.after(() => rmSync(data, { recursive: true }));
+  const args = ['miai/riichi/local/tests/quit_during_start.mjs', `--python=${fixture}`, `--data=${data}`, '--port=0'];
+  await promisify(execFile)(process.env.ELECTRON, args, { cwd: checkout });
+  assert.ok(!existsSync(join(data, 'loaded')));
+  assert.ok(existsSync(join(data, 'drained')));
+});
+
 test('Electron reuses one viewer, isolates windows and drains on quit', { timeout: 30000 }, async t => {
   const data = mkdtempSync(join(tmpdir(), 'viewer-electron-'));
   t.after(() => rmSync(data, { recursive: true }));
-  const fixture = fileURLToPath(new URL('./viewer_fixture.py', import.meta.url));
   const args = ['miai/riichi/local/main.mjs', `--python=${fixture}`, `--data=${data}`, '--port=0'];
   const viewer = await _electron.launch({
     executablePath: process.env.ELECTRON,
