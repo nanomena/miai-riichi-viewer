@@ -68,7 +68,7 @@ jobs:
 
       - name: Run desktop tests under Xvfb
         env:
-          DEBUG: pw:browser
+          DEBUG: pw:browser,pw:api
         run: |
           node node_modules/electron/install.js
           ELECTRON="$PWD/node_modules/electron/dist/electron" PYTHONPATH="$PWD" \
