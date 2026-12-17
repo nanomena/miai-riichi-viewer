@@ -30,6 +30,8 @@ ELECTRON="$PWD/node_modules/electron/dist/electron" PYTHONPATH="$PWD" xvfb-run -
 
 The tests exercise local play, resume, editing, review, simulation and take-over with constructed model outputs. They use the native rule and projection libraries. The tests run without an account or a message broker.
 
+The [Linux viewer check](.github/workflows/ci.yml) runs these steps on each pull request and on pushes to `main`. Add desktop tests as `miai/riichi/local/tests/*.test.mjs`. The suite runs one file at a time under Xvfb so tests can reuse local ports.
+
 ## Running with models
 
 Use a separate data directory for game records, settings, logs and models. Obtain the three-player model, the standard four-player model and the separate four-player H model from the distributor, together with their SHA-256 digests and the model release label (for example, `2612`). Use the filenames listed in [the model configuration](miai/deploy.toml). With those values set in the shell, run the installation command once for a new data directory.
