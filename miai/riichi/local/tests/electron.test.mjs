@@ -71,8 +71,9 @@ test('Electron reuses one viewer, isolates windows and drains on quit', { timeou
         </main>`;
     });
     const position = () => viewer.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getPosition());
-    await viewer.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setPosition(20, 20));
-    const [x, y] = await position();
+    const x = 20, y = 20;
+    await viewer.evaluate(({ BrowserWindow }, [x, y]) =>
+      BrowserWindow.getAllWindows()[0].setPosition(x, y), [x, y]);
     const size = () => page.evaluate(() => [innerWidth, innerHeight]);
     const before = await size();
     async function drag(left, top, dx, dy) {
@@ -85,6 +86,8 @@ test('Electron reuses one viewer, isolates windows and drains on quit', { timeou
       await page.waitForFunction(([x, y]) => screenX === x && screenY === y, [left, top]);
       assert.deepEqual(await size(), before, 'moving the window preserves its content size');
     }
+    // The renderer receives the initial native window move asynchronously.
+    await moved(x, y);
     await drag(300, 60, 20, 30); // blank space beside the title
     await moved(x + 20, y + 30);
     await drag(40, 120, 20, 30); // padding inside the card
