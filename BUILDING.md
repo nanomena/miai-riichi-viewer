@@ -46,6 +46,10 @@ For later starts repeat only the last command with the same data directory and p
 
 The same Electron entry point starts both builds. In a portable build, place the installed `models/` directory under `resources/app/` next to `miai/`, and the Python environment under `resources/python/`. Keep the generated frontend in `miai/riichi/frontend/dist/`. The app reads the bundled models directly. Game records, settings and logs stay in the user data directory across upgrades. No source patch is needed.
 
+The portable app asks the OS for a free loopback port on every launch. After Python starts listening, it sends the port to Electron over the private pipe. Before the `ready` event, Electron sets Chromium’s `host-rules` switch to route connections for `127.0.0.1:17867` to that listener. The windows keep the 0.90 and 0.91 origin for navigation, saved seats, preferences and sound packs. Source builds still use the requested `--port` directly.
+
+The Linux port test needs `127.0.0.1:17867` free to seed a temporary profile. It then occupies that port and checks HTTP and WebSocket traffic across two portable launches. Run it again when changing Electron or the startup sequence.
+
 ## Publishing desktop updates
 
 The Windows and Linux builds update the application and its three bundled models together. Settings checks the signed `updates.json` asset of the [latest stable GitHub release](https://github.com/nanomena/miai-riichi-viewer/releases/latest). After confirmation the app downloads the archive for that exact tag and platform. It verifies the size and SHA-256 before unpacking. A finished download installs when the last window closes and the local server exits. Automatic checks and downloads on launch are opt-in.

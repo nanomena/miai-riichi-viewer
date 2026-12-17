@@ -32,7 +32,7 @@ export function startViewer(python, data, models, port) {
     child.once('error', reject);
     child.once('close', (code, signal) => {
       if (stopping && code === 0) resolve();
-      else reject(new Error(`Viewer server on port ${port} exited (${signal ?? code}). See its startup log.`));
+      else reject(new Error(`Viewer server (--port ${port}) exited (${signal ?? code}). See its startup log.`));
     });
   });
   const ready = new Promise((resolve, reject) => {
@@ -49,6 +49,7 @@ export function startViewer(python, data, models, port) {
   return {
     ready,
     finished,
+    get stopping() { return stopping; },
     stop() {
       if (!stopping) {
         stopping = true;

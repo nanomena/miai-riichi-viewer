@@ -21,7 +21,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 import sys
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, WebSocket
 from fastapi.responses import HTMLResponse
 import uvicorn
 
@@ -31,7 +31,13 @@ assert sys.argv[1:4] == ['-m', 'miai.riichi.local.desktop', '--data']
 data = Path(sys.argv[4])
 assert sys.argv[5] == '--port'
 port = int(sys.argv[6])
-assert sys.argv[7:] == ['--models', str(data / 'models')]
+executable = Path(sys.argv[0])
+if executable.name == 'python3':
+    assert port == 0
+    models = executable.parents[2] / 'app' / 'models'
+else:
+    models = data / 'models'
+assert sys.argv[7:] == ['--models', str(models)]
 
 
 @asynccontextmanager
@@ -50,6 +56,18 @@ app = FastAPI(lifespan = lifespan)
 async def home():
     (data / 'loaded').touch()
     return HTMLResponse('<title>Private viewer fixture</title>')
+
+
+@app.post('/probe')
+async def probe(request: Request) -> list[object]:
+    return [request.scope['server'][1], request.headers['host'], await request.json()]
+
+
+@app.websocket('/ws/rooms/test')
+async def room(socket: WebSocket) -> None:
+    await socket.accept()
+    await socket.send_json([socket.scope['server'][1], socket.headers['origin'], await socket.receive_json()])
+    await socket.close()
 
 
 if __name__ == '__main__':

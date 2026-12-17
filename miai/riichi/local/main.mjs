@@ -30,7 +30,7 @@ const paths = runtimePaths(process.platform, process.resourcesPath,
   process.platform === 'win32' ? process.env.LOCALAPPDATA : app.getPath('appData'));
 const python = app.isPackaged ? paths.python : app.commandLine.getSwitchValue('python');
 const directory = app.isPackaged ? paths.data : app.commandLine.getSwitchValue('data');
-const port = app.isPackaged ? '17867' : app.commandLine.getSwitchValue('port');
+const port = app.isPackaged ? '0' : app.commandLine.getSwitchValue('port');
 if (!python || !directory || !port) {
   console.error('Usage: electron miai/riichi/local/main.mjs --python=PATH --data=DIR --port=PORT');
   app.exit(1);
@@ -51,27 +51,33 @@ function fail(error) {
   app.exit(1);
 }
 
-async function launch() {
+async function start() {
+  const server = startViewer(resolve(python), data, models, port);
+  app.on('before-quit', event => {
+    event.preventDefault();
+    server.stop();
+  });
+  app.on('window-all-closed', server.stop);
+  process.on('SIGINT', server.stop);
+  process.on('SIGTERM', server.stop);
+
+  // Chromium reads host-rules before app.ready. Keep the installed profile's
+  // origin for storage and navigation, mapping only its HTTP and WebSocket connections.
+  let address = await server.ready;
+  if (app.isPackaged && address) {
+    const origin = new URL('http://127.0.0.1:17867/');
+    app.commandLine.appendSwitch('host-rules', `MAP ${origin.host} ${new URL(address).host}`);
+    address = origin.href;
+  }
+  app.whenReady().then(() => launch(server, address)).catch(fail);
+}
+
+async function launch(server, address) {
   Menu.setApplicationMenu(mac ? Menu.buildFromTemplate([
     { role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' },
   ]) : null);
   const updates = serveSettings(data, models, python, paths.program);
-  const server = startViewer(resolve(python), data, models, port);
-  let quitting = false;
-  function quit() {
-    if (quitting) return;
-    quitting = true;
-    server.stop();
-  }
-  app.on('before-quit', event => {
-    event.preventDefault();
-    quit();
-  });
-  app.on('window-all-closed', quit);
-  process.on('SIGINT', quit);
-  process.on('SIGTERM', quit);
-  const address = await server.ready;
-  if (!quitting && address) {
+  if (!server.stopping && address) {
     try {
       const { width, height } = screen.getPrimaryDisplay().workAreaSize;
       const unit = Math.floor(Math.min(80, width / 16, height / 9));
@@ -116,14 +122,14 @@ async function launch() {
       });
       const window = new BrowserWindow({ ...shell, show: false });
       await window.loadURL(address);
-      if (!quitting) {
+      if (!server.stopping) {
         window.show();
         void updates.start();
       }
       // During startup the initial show already satisfies a second launch.
       app.on('second-instance', () => {
         const target = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
-        if (target && !quitting) {
+        if (target && !server.stopping) {
           if (target.isMinimized()) target.restore();
           target.show();
           target.focus();
@@ -146,7 +152,7 @@ async function launch() {
 // Electron scopes the lock to the profile configured above. The Python
 // directory lock also protects against a second, command-line owner.
 if (app.requestSingleInstanceLock()) {
-  app.whenReady().then(launch).catch(fail);
+  await start().catch(fail);
 } else {
   app.quit();
 }
