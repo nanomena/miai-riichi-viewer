@@ -58,6 +58,8 @@ jobs:
           npm run build
 
       - name: Run desktop tests under Xvfb
+        env:
+          DEBUG: pw:browser
         run: |
           node node_modules/electron/install.js
           ELECTRON="$PWD/node_modules/electron/dist/electron" PYTHONPATH="$PWD" \
