@@ -25,10 +25,14 @@ npm ci
 python scripts/riichi_table_sounds.py
 npm run build
 node node_modules/electron/install.js
-ELECTRON="$PWD/node_modules/electron/dist/electron" PYTHONPATH="$PWD" xvfb-run -a node --test --test-concurrency=1 miai/riichi/local/tests/*.test.mjs
+ELECTRON="$PWD/node_modules/electron/dist/electron" PYTHONPATH="$PWD" \
+  xvfb-run -a -s '-screen 0 1920x1080x24' \
+    node --test --test-concurrency=1 miai/riichi/local/tests/*.test.mjs
 ```
 
 The tests exercise local play, resume, editing, review, simulation and take-over with constructed model outputs. They use the native rule and projection libraries. The tests run without an account or a message broker.
+
+The window drag test needs room to move the 1280-pixel-wide window. The Xvfb command above provides a 1920×1080 display. On Ubuntu 24.04, the CI runner uses an AppArmor profile for the Electron and portable test executables so Chromium can create its sandbox with user namespaces.
 
 The [Linux viewer check](.github/workflows/ci.yml) runs these steps on each pull request and on pushes to `main`. Add desktop tests as `miai/riichi/local/tests/*.test.mjs`. The suite runs one file at a time under Xvfb so tests can reuse local ports.
 

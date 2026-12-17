@@ -67,9 +67,8 @@ jobs:
           EOF
 
       - name: Run desktop tests under Xvfb
-        env:
-          DEBUG: pw:browser,pw:api
         run: |
           node node_modules/electron/install.js
           ELECTRON="$PWD/node_modules/electron/dist/electron" PYTHONPATH="$PWD" \
-            xvfb-run -a -s '-screen 0 1920x1080x24' node --test --test-concurrency=1 miai/riichi/local/tests/*.test.mjs
+            xvfb-run -a -s '-screen 0 1920x1080x24' \
+              node --test --test-concurrency=1 miai/riichi/local/tests/*.test.mjs
