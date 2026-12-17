@@ -37,6 +37,7 @@ if (process.isMainFrame) {
       },
     },
     library: () => ipcRenderer.invoke('library:list'),
+    importGames: () => ipcRenderer.invoke('library:import'),
     gameLog: id => ipcRenderer.invoke('library:log', id),
     models: () => ipcRenderer.invoke('settings:models'),
     tenhouSounds: source => ipcRenderer.invoke('settings:tenhou-sounds', source),

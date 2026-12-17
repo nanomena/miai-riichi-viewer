@@ -1089,7 +1089,7 @@ class TableService(ClockedTables):
         """Keep a table's finished game in the log store and name it in the room's header (``log_id``), where its player
         asks for it, before the frame that shows the game's end."""
 
-        id = await asyncio.to_thread(self.logs.put, session.log())
+        id, _ = await asyncio.to_thread(self.logs.put, session.log())
         review_input = dict(seat = session.log_seat, mode = session.style, miai_seats = session.log_miai_seats)
         # Only the immutable blob may precede the frame. Its pointer, score and book
         # intent become visible with the final replay records or none of them do.

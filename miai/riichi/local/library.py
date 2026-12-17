@@ -14,27 +14,65 @@
 # The Initial Developer of the Original Code is nanomena.
 # All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 # Reserved.
-"""The desktop library's games as the list shows them, read as the review reads a log (``read_tenhou6``): for each
-kept log its players' names by the log's seats and the scores its game ends on (None when the log does
-not say how it ended); None for a log the review cannot read, which the library leaves out."""
+"""Read desktop library entries and import local files with the review's log reader."""
 
 from __future__ import annotations
 
+import argparse
 import json
 from pathlib import Path
 import sys
 
-from riichi_runtime.game.tenhou6 import TenhouLogError, read_tenhou6
+from mikiri import MikiriLibrary
+from riichi_runtime.game.tenhou6 import TenhouGame
+from riichi_runtime.native_files import MIKIRI
+
+from miai.riichi.game_logs import GameLogs
+from miai.riichi.model_packages import library_path
+from miai.riichi.worker.import_log import match_endings, read_import
 
 
-def entry(path: Path) -> dict | None:
+def read(path: Path, library: MikiriLibrary) -> tuple[dict, TenhouGame]:
+    log = json.loads(path.read_text(encoding = "utf-8-sig"))
+    if not isinstance(log, dict):
+        raise ValueError("Expected a game log object.")
+    return log, match_endings(read_import(log), library)
+
+
+def entry(path: Path, library: MikiriLibrary) -> dict | None:
     try:
-        game = read_tenhou6(json.loads(path.read_text(encoding = "utf-8")))
-    except (TenhouLogError, json.JSONDecodeError, UnicodeDecodeError):
+        _, game = read(path, library)
+    except (ValueError, RecursionError):
         return None
     return dict(names = list(game.names), scores = game.events[-1].get("scores"))
 
 
+def import_games(logs: GameLogs, paths: list[Path], library: MikiriLibrary) -> dict:
+    added = duplicates = 0
+    failed = []
+    for path in paths:
+        try:
+            log, _ = read(path, library)
+            _, created = logs.put(log)
+        except (OSError, ValueError, RecursionError, OverflowError):
+            failed.append(path.name)
+            continue
+        if created:
+            added += 1
+        else:
+            duplicates += 1
+    return dict(added = added, duplicates = duplicates, failed = failed)
+
+
 if __name__ == "__main__":
-    # The desktop runs this short-lived reader on the logs it has not read yet, named by paths it chose itself.
-    json.dump([entry(Path(path)) for path in json.load(sys.stdin)], sys.stdout, ensure_ascii = False)
+    parser = argparse.ArgumentParser(description = __doc__)
+    parser.add_argument("--import-to", type = Path)
+    args = parser.parse_args()
+    paths = [Path(path) for path in json.load(sys.stdin)]
+    # Legal moves for incomplete endings use the native rules only. No models are opened.
+    library = MikiriLibrary(library_path(dict(mikiri_library = MIKIRI)))
+    if args.import_to is None:
+        result = [entry(path, library) for path in paths]
+    else:
+        result = import_games(GameLogs(args.import_to), paths, library)
+    json.dump(result, sys.stdout)

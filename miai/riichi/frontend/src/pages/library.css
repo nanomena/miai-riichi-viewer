@@ -18,6 +18,7 @@
  */
 /* The desktop game library (LibraryView.tsx), a read-width page: its list is the shared list box. */
 .page-library { max-width: var(--page-read); }
+.page-library .riichi-home-heading { flex-wrap: wrap; }
 
 /* The filters on one line, each a field with its label above: a player's name, then the days kept between. */
 .library-filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
@@ -35,7 +36,12 @@
 
 /* The pager above the list: how many games the filters keep, then back, the page, on, at the line's end. */
 .library-pager { display: grid; grid-template-columns: minmax(0, 1fr) var(--settings-row) 72px var(--settings-row); align-items: center; gap: 8px; }
-.library-pager > span { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.library-count { display: flex; flex-wrap: wrap; gap: 4px 16px; overflow-wrap: anywhere; }
+.library-result summary { cursor: pointer; }
+.library-result :is(summary, div) { overflow-wrap: anywhere; }
+.library-result span { display: inline-block; max-width: 100%; }
+.library-result span + span { margin-inline-start: 8px; }
+.library-count, .library-pager > span { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .library-pager .library-page { text-align: center; }
 .library-pager .secondary-button { width: var(--settings-row); padding: 0; }
 

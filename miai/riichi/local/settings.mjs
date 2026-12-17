@@ -16,7 +16,7 @@
 // Reserved.
 // What the settings page reads from the app and the actions it asks for, answered over IPC in the main process.
 // The page reaches these only through the calls in preload.cjs.
-import { app, BrowserWindow, ipcMain, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, session, shell } from 'electron';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { isIP } from 'node:net';
@@ -98,8 +98,23 @@ async function readSettings(data, models, cache) {
 
 /** Answers the settings page for the data root `data`. */
 export function serveSettings(data, models, python, program) {
-  // The renderer selects only files already published by GameLogs, never a path.
+  // Only the native dialog and the library directory supply paths. The page can ask for a game by id.
+  async function library(args, paths) {
+    const result = promisify(execFile)(python, ['-m', 'miai.riichi.local.library', ...args], {
+      cwd: checkout, windowsHide: true, maxBuffer: Infinity,
+      env: { ...process.env, PYTHONUTF8: '1', PYTHONDONTWRITEBYTECODE: '1' },
+    });
+    result.child.stdin.end(JSON.stringify(paths));
+    return JSON.parse((await result).stdout);
+  }
   const games = join(data, 'library', 'games');
+  ipcMain.handle('library:import', async ({ sender }) => {
+    const { canceled, filePaths } = await dialog.showOpenDialog(BrowserWindow.fromWebContents(sender), {
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: 'JSON', extensions: ['json'] }],
+    });
+    return canceled ? null : library(['--import-to', games], filePaths);
+  });
   const files = new Map();
   ipcMain.handle('library:list', async () => {
     const present = [];
@@ -112,12 +127,7 @@ export function serveSettings(data, models, python, program) {
     }
     if (arrived.length) {
       // Logs never change: each is read once, by the reader the review uses, for what the list shows of it.
-      const result = promisify(execFile)(python, ['-m', 'miai.riichi.local.library'], {
-        cwd: checkout, windowsHide: true, maxBuffer: Infinity,
-        env: { ...process.env, PYTHONUTF8: '1', PYTHONDONTWRITEBYTECODE: '1' },
-      });
-      result.child.stdin.end(JSON.stringify(arrived.map(game => game.path)));
-      const read = JSON.parse((await result).stdout);
+      const read = await library([], arrived.map(game => game.path));
       for (const [at, { id, path }] of arrived.entries()) {
         files.set(id, { path, entry: read[at] && { id, savedAt: (await lstat(path)).mtimeMs, ...read[at] } });
       }

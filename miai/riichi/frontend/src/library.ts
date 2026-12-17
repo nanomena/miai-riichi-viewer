@@ -14,6 +14,13 @@
 // The Initial Developer of the Original Code is nanomena.
 // All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 // Reserved.
+export interface LibraryImport {
+  added: number;
+  duplicates: number;
+  /** Base names only, in selection order. */
+  failed: string[];
+}
+
 export function libraryDate(language: string): Intl.DateTimeFormat {
   return new Intl.DateTimeFormat(language, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }

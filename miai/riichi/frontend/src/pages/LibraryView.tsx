@@ -17,7 +17,7 @@
 import React from 'react';
 import { HomeHeader, StepIcon, useLanguage, useStrings } from '@miai/ui';
 import { reviewerLabels } from '../reviewerLabels';
-import type { LibraryEntry } from '../library';
+import type { LibraryEntry, LibraryImport } from '../library';
 import { finalOrder } from '../board/seats';
 import { SettingsTable } from '../settingsTable';
 import './library.css';
@@ -61,12 +61,34 @@ export function shownGames(games: readonly LibraryEntry[], filters: LibraryFilte
   return shown;
 }
 
+function ImportResult({ result }: { result: LibraryImport | 'failed' }): JSX.Element {
+  const t = useStrings(reviewerLabels);
+  if (result === 'failed') return <span className="library-failure">{t.libraryImportFailed}</span>;
+  const { added, duplicates, failed } = result;
+  const counts = <>
+    <span>{t.libraryAdded(added)}</span>{' '}
+    <span>{t.libraryDuplicates(duplicates)}</span>{' '}
+    <span className={failed.length ? 'library-failure' : undefined}>{t.libraryFailures(failed.length)}</span>
+  </>;
+  if (!failed.length) return counts;
+  return (
+    <details>
+      <summary>{counts}</summary>
+      <div>{t.libraryCheckFiles}</div>
+      {failed.map((name, i) => <div key={i}><bdi>{name}</bdi></div>)}
+    </details>
+  );
+}
+
 /** The library as the page shows it, from what the app read (null until it has, or when it could not): the filters
  *  on one line, the pager above the list, and the list of the page's games in the shared list box, five rows in
  *  view, each game one row that opens it. `scroll` is where the list was left, for coming back to it. */
 export function LibraryView(props: {
   games: LibraryEntry[] | null;
   failed: boolean;
+  importing: boolean;
+  result: LibraryImport | 'failed' | null;
+  onImport: () => void;
   filters: LibraryFilters;
   page: number;
   scroll: number;
@@ -79,7 +101,7 @@ export function LibraryView(props: {
   const { language } = useLanguage();
   const day = new Intl.DateTimeFormat(language, { year: 'numeric', month: '2-digit', day: '2-digit' });
   const clock = new Intl.DateTimeFormat(language, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-  const { filters } = props;
+  const { filters, result, importing } = props;
   const set = (change: Partial<LibraryFilters>) => props.onFilters({ ...filters, ...change });
   const shown = props.games === null ? null : shownGames(props.games, filters);
   const pages = shown === null ? 0 : Math.ceil(shown.length / PAGE);
@@ -97,7 +119,12 @@ export function LibraryView(props: {
       <nav className="markdown-back">
         <a href="/" onClick={e => { e.preventDefault(); props.navigate('/'); }}>← {t.brand}</a>
       </nav>
-      <HomeHeader title={t.library} />
+      <div className="riichi-home-heading">
+        <HomeHeader title={t.library} />
+        <button type="button" className="secondary-button" onClick={props.onImport} disabled={importing || (shown === null && !props.failed)}>
+          {importing ? t.libraryImporting : t.libraryImport}
+        </button>
+      </div>
       <section className="card-panel">
         <div className="library-filters">
           <label className="field">
@@ -116,7 +143,12 @@ export function LibraryView(props: {
           </div>
         </div>
         <nav className="library-pager" aria-label={t.libraryPages}>
-          <span>{shown === null ? '' : t.libraryCount(shown.length)}</span>
+          <div className="library-count">
+            <span>{shown === null ? '' : t.libraryCount(shown.length)}</span>
+            <div className="library-result" role="status">
+              {!importing && result && <ImportResult result={result} />}
+            </div>
+          </div>
           <button type="button" className="secondary-button" aria-label={t.libraryPrevious} disabled={props.page === 0 || !pages}
             onClick={() => props.onPage(props.page - 1)}><StepIcon kind="prev" /></button>
           <span className="library-page">{pages ? t.libraryPage(props.page + 1, pages) : ''}</span>

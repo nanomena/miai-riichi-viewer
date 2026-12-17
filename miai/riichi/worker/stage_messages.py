@@ -20,7 +20,7 @@ from riichi_runtime.game.tenhou6 import TenhouGame
 
 from miai.riichi.frames import event_rules
 from miai.riichi.review_requests import EDITED, IMPORT_SOURCES
-from miai.riichi.worker.import_log import import_source
+from miai.riichi.worker.import_log import read_import
 from miai.riichi import reviews
 from miai.server.broker.jobs import Stage
 from miai.riichi.messages import EditReview, Kind, PrepareRun, PreparedRun
@@ -54,7 +54,7 @@ def input_game(body: PrepareRun) -> TenhouGame:
     if isinstance(request, EditReview):
         return edited_game(request.names, request.east, request.events)
     if request.source in IMPORT_SOURCES:
-        return reviews.read_game(import_source(request.log))
+        return read_import(request.log)
     return reviews.read_game(request.log)
 
 

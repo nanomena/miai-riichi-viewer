@@ -123,12 +123,38 @@ def _ending(game: TenhouGame, play: list[dict], result: list, library) -> list |
     return None
 
 
-def import_source(log: dict) -> dict:
+# Tenhou result labels, also written in romaji or English by Mahjong Soul exporters.
+# Read the stated outcome before asking legal actions to resolve omissions.
+_ENDINGS = {
+    "ryuukyoku": "流局", "ryukyoku": "流局", "ryūkyoku": "流局", "exhaustive draw": "流局",
+    "nagashi mangan": "流し満貫", "mangan at draw": "流し満貫",
+    "kyuushu kyuuhai": "九種九牌", "nine terminal abortion": "九種九牌",
+    "suufon renda": "四風連打", "four wind abortion": "四風連打",
+    "suucha riichi": "四家立直", "four riichi abortion": "四家立直",
+    "suukaikan": "四槓散了", "four kan abortion": "四槓散了",
+    "sanchahou": "三家和了", "three ron abortion": "三家和了", "三家和": "三家和了",
+}
+
+
+def _recorded_hand(hand: object) -> object:
+    if not isinstance(hand, list) or len(hand) not in (14, 17):
+        return hand
+    result = hand[-1]
+    if not isinstance(result, list) or not result or not isinstance(result[0], str):
+        return hand
+    head = result[0].strip()
+    label = _ENDINGS.get(" ".join(head.casefold().split()), head)
+    return [*hand[:-1], [label, *result[1:]]]
+
+
+def read_import(log: dict) -> TenhouGame:
     """Read one interpretation, keeping the submitted object intact for identity and evidence."""
     source = recorded_fields(log)
-    if isinstance(log.get("rule"), dict) and tenhou_table(source) is not None:
-        source["rule"] = _rule(log["rule"])
-    return source
+    if tenhou_table(source) is not None:
+        if isinstance(log.get("rule"), dict):
+            source["rule"] = _rule(log["rule"])
+        source["log"] = [_recorded_hand(hand) for hand in source["log"]]
+    return reviews.read_game(source)
 
 
 def match_endings(game: TenhouGame, library) -> TenhouGame:
