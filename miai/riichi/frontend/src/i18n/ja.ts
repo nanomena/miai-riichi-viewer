@@ -119,6 +119,7 @@ export const ja: RiichiStrings = {
   botUnavailable: 'この人数に対応したモデルがありません。',
   botReadError: 'モデル一覧を読めません。データフォルダーの comparisons.json を確認してください。',
   botSaveError: '保存できませんでした。データフォルダーを確認してから、もう一度お試しください。',
+  preparingModels: 'モデルを読み込み中…',
   engineUnsupported: '非対応',
   sounds: '効果音',
   soundVolume: '音量',

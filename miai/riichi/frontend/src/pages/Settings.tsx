@@ -30,8 +30,6 @@ const SoundSettings = import.meta.env.MODE === 'desktop' ? lazyComponent(() => i
 export interface SettingsViewProps {
   /** What the app reported, or null until it has. */
   info: DesktopSettings | null;
-  modelVersion: string;
-  supportedPlayers: readonly number[];
   bridge: Pick<DesktopBridge, 'tenhouSounds' | 'saveComparisons' | 'probe' | 'cancelProbe'>;
   theme: ThemeChoice;
   onTheme: (theme: ThemeChoice) => void;
@@ -118,8 +116,8 @@ export function SettingsView(props: SettingsViewProps): JSX.Element {
             ))}
           </div>
         </div>
-        <ModelSettings key={info ? 'read' : 'reading'} stored={info && info.comparisons}
-          bridge={props.bridge} version={props.modelVersion} supported={props.supportedPlayers} />
+        <ModelSettings stored={info && info.comparisons}
+          bridge={props.bridge} version={info && info.modelVersion} />
         {SoundSettings !== null && <SoundSettings read={props.bridge.tenhouSounds} />}
         <div className="field home-ruled">
           <span>{t.data}</span>
@@ -178,7 +176,6 @@ export default function Settings(props: { navigate: (path: string) => void }): J
 
 function SettingsPage(props: { bridge: DesktopBridge; navigate: (path: string) => void }): JSX.Element {
   const { bridge } = props;
-  const engine = document.querySelector<HTMLMetaElement>('meta[name="miai-model-version"]')!;
   const [info, setInfo] = React.useState<DesktopSettings | null>(null);
   const [theme, setTheme] = React.useState<ThemeChoice>(() => readChosenTheme(document.cookie));
   const [clearing, setClearing] = React.useState(false);
@@ -204,7 +201,7 @@ function SettingsPage(props: { bridge: DesktopBridge; navigate: (path: string) =
     void request().catch(() => setUpdateRefused(true));
   };
   return (
-    <SettingsView info={info} bridge={bridge} modelVersion={engine.content} supportedPlayers={engine.dataset.players!.split(' ').map(Number)}
+    <SettingsView info={info} bridge={bridge}
       theme={theme} clearing={clearing} openError={readFailed ? t.botReadError : openError} navigate={props.navigate}
       onTheme={next => { chooseTheme(next); setTheme(next); }}
       onClearCache={() => {

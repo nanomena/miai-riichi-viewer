@@ -119,6 +119,7 @@ export const zhHant: RiichiStrings = {
   botUnavailable: '沒有支援該人數的模型，請檢查服務。',
   botReadError: '無法讀取模型清單。請檢查資料夾中的 comparisons.json。',
   botSaveError: '儲存失敗，請檢查資料夾後重試。',
+  preparingModels: '正在載入模型…',
   engineUnsupported: '不支援',
   sounds: '音效',
   soundVolume: '音量',

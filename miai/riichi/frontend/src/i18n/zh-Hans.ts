@@ -119,6 +119,7 @@ export const zhHans: RiichiStrings = {
   botUnavailable: '没有支持该人数的模型，请检查服务。',
   botReadError: '无法读取模型列表。请检查数据文件夹中的 comparisons.json。',
   botSaveError: '保存失败，请检查数据文件夹后重试。',
+  preparingModels: '正在加载模型…',
   engineUnsupported: '不支持',
   sounds: '音效',
   soundVolume: '音量',

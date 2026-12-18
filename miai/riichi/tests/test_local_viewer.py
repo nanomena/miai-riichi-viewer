@@ -380,12 +380,9 @@ def test_viewer_reports_only_its_configured_home_services(local_page):
             assert not conn.execute("SELECT 1 FROM sqlite_master WHERE name='tenhou_dispatches'").fetchall()
         fetch = page.app.state.backend.jobs.pool_descriptor('fetch')['state']['fetch']
         assert fetch['kept'] == {} and fetch['probe_slots'] == {} and fetch['majsoul'] is None
-        version = page.get('/api/bot').json()['version']
         assert page.get('/media/riichi/favicon.ico').content == b'local icon'
         for url in ('/', '/play', '/settings'):
-            entry = page.get(url).text
-            assert '<meta name="miai-viewer" content="local">' in entry
-            assert f'<meta name="miai-model-version" content="{version}" data-players="3 4">' in entry
+            assert 'constructed page' in page.get(url).text
         assert page.get('/api/human-check').json() == dict(
             site_key = None, majsoul_links = False, tenhou_dispatch = False, health = False)
 

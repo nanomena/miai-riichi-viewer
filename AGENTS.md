@@ -99,8 +99,8 @@ provides desktop features such as Settings and Library.
   [Linux viewer job](.github/workflows/ci.yml) pins the sibling Mikiri source,
   builds the native libraries, runs Python tests, generates sounds, builds the
   frontend and runs Electron tests serially under Xvfb. These tests need no
-  model weights. The Electron lifecycle fixture serves a minimal test page,
-  so passing CI alone cannot establish that the interface works.
+  model weights. Electron loads the built home page against a fixture service,
+  so passing CI alone cannot establish that the installed engines work.
 - Verify the changed interaction end to end. Reopen the same test profile after
   restart for persistence changes. In the PR, report tests, detector findings,
   review fixes and the sizes, languages, themes and states actually checked.

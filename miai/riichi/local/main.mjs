@@ -15,12 +15,12 @@
 // All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 // Reserved.
 // The packaged runtime is replaceable. Every installation for this user shares one library.
-import { app, BrowserWindow, dialog, Menu, screen, shell as systemShell } from 'electron';
+import { app, BrowserWindow, dialog, Menu, net, protocol, screen, shell as systemShell } from 'electron';
 import about from './about.json' with { type: 'json' };
 import { once } from 'node:events';
-import { mkdirSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { resolve } from 'node:path';
+import { mkdirSync, readdirSync } from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { join, resolve } from 'node:path';
 import { serveSettings, viewerPreferences } from './settings.mjs';
 import { runtimePaths } from './install.mjs';
 import { startViewer } from './viewer.mjs';
@@ -73,12 +73,42 @@ async function start() {
   app.whenReady().then(() => launch(server, address)).catch(fail);
 }
 
-function prepareDesktop(address) {
+// Keep the installed HTTP origin for cookies and storage. Only files in the
+// built frontend can be served locally. No request supplies a filesystem path.
+function serveFrontend(address, ready) {
+  const origin = new URL(address).origin;
+  const root = new URL('../frontend/dist/', import.meta.url);
+  const assets = new Map();
+  for (const file of readdirSync(root, { recursive: true, withFileTypes: true })) {
+    if (!file.isFile()) continue;
+    const url = pathToFileURL(join(file.parentPath, file.name));
+    assets.set(url.href.slice(root.href.length), url.href);
+  }
+  const entry = assets.get('index.html');
+  if (!entry) throw new Error('Missing desktop frontend');
+  protocol.handle('http', async request => {
+    const url = new URL(request.url);
+    if (url.origin !== origin) return Response.error();
+    if (request.method === 'GET' && !url.pathname.startsWith('/api/')) {
+      const asset = assets.get(url.pathname.slice(1));
+      if (asset) return net.fetch(asset);
+      if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/media/')) {
+        return new Response(null, { status: 404 });
+      }
+      return net.fetch(entry);
+    }
+    if (!await ready || request.signal.aborted) return Response.error();
+    return net.fetch(request, { bypassCustomProtocolHandlers: true });
+  });
+}
+
+function prepareDesktop(address, ready) {
   const local = url => new URL(url).origin === new URL(address).origin;
   Menu.setApplicationMenu(mac ? Menu.buildFromTemplate([
     { role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' },
   ]) : null);
-  const updates = serveSettings(data, models, python, paths.program);
+  serveFrontend(address, ready);
+  const updates = serveSettings(data, models, python, paths.program, ready);
   const { width, height } = screen.getPrimaryDisplay().workAreaSize;
   const unit = Math.floor(Math.min(80, width / 16, height / 9));
   const shell = {
@@ -123,28 +153,30 @@ function prepareDesktop(address) {
   return { window, updates };
 }
 
+async function showHome(window, address, server) {
+  const mounted = once(window.webContents.ipc, 'viewer:content').then(([, ok]) => {
+    if (!ok) throw new Error('Could not load the desktop frontend');
+  });
+  const painted = once(window, 'ready-to-show');
+  await Promise.race([Promise.all([painted, mounted, window.loadURL(address)]), server.finished]);
+  if (server.stopping) return;
+  window.show();
+  app.on('second-instance', () => {
+    const target = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+    if (target && !server.stopping) {
+      if (target.isMinimized()) target.restore();
+      target.show();
+      target.focus();
+    }
+  });
+}
+
 async function launch(server, address) {
   try {
-    const { window, updates } = prepareDesktop(address);
-    // The route is known at bind time. Wait for warm-up and listen before navigation.
-    await server.ready();
-    if (!server.stopping) {
-      const painted = once(window, 'ready-to-show');
-      await Promise.race([Promise.all([painted, window.loadURL(address)]), server.finished]);
-    }
-    if (!server.stopping) {
-      window.show();
-      void updates.start();
-      // During startup the initial show already satisfies a second launch.
-      app.on('second-instance', () => {
-        const target = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
-        if (target && !server.stopping) {
-          if (target.isMinimized()) target.restore();
-          target.show();
-          target.focus();
-        }
-      });
-    }
+    const ready = server.ready();
+    const { window, updates } = prepareDesktop(address, ready);
+    await Promise.all([showHome(window, address, server), ready]);
+    if (!server.stopping) void updates.start();
     await server.finished;
     try {
       await updates.finish();
@@ -153,6 +185,8 @@ async function launch(server, address) {
     }
   } catch (error) {
     const quitting = server.stopping;
+    // Pending data requests share this failure. Show the startup error alone.
+    for (const win of BrowserWindow.getAllWindows()) win.hide();
     await server.stop();
     if (!quitting) throw error;
   }

@@ -19,7 +19,7 @@ import { _electron } from 'playwright-core';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -28,12 +28,51 @@ import { checkout } from '../viewer.mjs';
 
 const fixture = fileURLToPath(new URL('./viewer_fixture.py', import.meta.url));
 
-test('a second launch cannot show the hidden window during warm-up and quit drains it', { timeout: 30000 }, async t => {
+test('a second launch cannot show an unpainted window and quit drains the service', { timeout: 30000 }, async t => {
   const data = mkdtempSync(join(tmpdir(), 'viewer-warmup-'));
   t.after(() => rmSync(data, { recursive: true }));
   const args = ['miai/riichi/local/tests/quit_during_start.mjs', `--python=${fixture}`, `--data=${data}`, '--port=0'];
   await promisify(execFile)(process.env.ELECTRON, args, { cwd: checkout });
+  assert.ok(existsSync(join(data, 'quit-during-warmup')));
   assert.ok(!existsSync(join(data, 'loaded')));
+  assert.ok(existsSync(join(data, 'drained')));
+});
+
+test('the visible home accepts input before warm-up and keeps it when models arrive', { timeout: 30000 }, async t => {
+  const data = mkdtempSync(join(tmpdir(), 'viewer-early-'));
+  t.after(() => rmSync(data, { recursive: true }));
+  const hold = join(data, 'hold');
+  writeFileSync(hold, '');
+  const viewer = await _electron.launch({
+    executablePath: process.env.ELECTRON, cwd: checkout, chromiumSandbox: true,
+    args: ['miai/riichi/local/main.mjs', `--python=${fixture}`, `--data=${data}`, '--port=0'],
+  });
+  try {
+    const page = await viewer.firstWindow();
+    const panel = page.locator('section:not([hidden])');
+    const input = panel.locator('textarea');
+    await input.fill('https://tenhou.net/0/?log=example');
+    await page.click('[data-tool=import]');
+    await page.waitForSelector('dialog[open]');
+    await page.keyboard.press('Escape');
+    assert.equal(await viewer.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()), true);
+    await panel.locator('.model-choices [role=status]').waitFor();
+    const before = await panel.locator('.model-choices').boundingBox();
+    await page.locator('.home-tabs button').last().click();
+    assert.ok(await panel.locator('.primary-button').isDisabled());
+    await page.locator('.home-tabs button').first().click();
+    assert.ok(!existsSync(join(data, 'warmed')));
+    assert.ok(!existsSync(join(data, 'loaded')));
+    const response = page.waitForResponse(res => res.url().endsWith('/api/human-check'));
+    rmSync(hold);
+    assert.equal((await response).status(), 200);
+    await panel.locator('.model-pair').waitFor();
+    assert.deepEqual(await panel.locator('.model-choices').boundingBox(), before);
+    assert.equal(await input.inputValue(), 'https://tenhou.net/0/?log=example');
+    assert.ok(existsSync(join(data, 'warmed')));
+  } finally {
+    await viewer.close();
+  }
   assert.ok(existsSync(join(data, 'drained')));
 });
 
@@ -52,8 +91,7 @@ test('Electron reuses one viewer, isolates windows and drains on quit', { timeou
     const paths = await viewer.evaluate(({ app }) =>
       ['userData', 'sessionData', 'logs'].map(name => app.getPath(name)));
     assert.deepEqual(paths, [join(data, 'profile'), join(data, 'profile'), join(data, 'logs', 'desktop')]);
-    await page.waitForSelector('title', { state: 'attached' });
-    assert.equal(await page.evaluate(() => document.title), 'Private viewer fixture');
+    await page.waitForSelector('[data-tool=import]');
     assert.equal(new URL(page.url()).hostname, '127.0.0.1');
     assert.equal(await page.evaluate(() => typeof window.require), 'undefined');
     assert.equal(await viewer.evaluate(({ Menu }) => Menu.getApplicationMenu() === null), process.platform !== 'darwin');
@@ -72,7 +110,9 @@ test('Electron reuses one viewer, isolates windows and drains on quit', { timeou
       }
     }
     await checkWindow(page);
+    // The drag fixture supplies its own geometry, independent of the home stylesheet.
     await page.evaluate(() => {
+      document.querySelectorAll('link[rel=stylesheet], style').forEach(node => node.remove());
       document.body.style.margin = '0';
       document.body.innerHTML = `
         <main class="page page-home page-settings" style="height:200vh">
@@ -140,6 +180,8 @@ test('Electron reuses one viewer, isolates windows and drains on quit', { timeou
     await page.reload();
     assert.deepEqual(await page.evaluate(() => [localStorage.getItem('viewer-test'), document.cookie]),
       ['stored', 'miai_lang=ja']);
+    await page.waitForSelector('[data-tool=import]');
+    const title = await page.evaluate(() => document.title);
     const localPage = page.url();
     const original = await viewer.evaluate(({ BrowserWindow }) => {
       const [main] = BrowserWindow.getAllWindows();
@@ -158,7 +200,7 @@ test('Electron reuses one viewer, isolates windows and drains on quit', { timeou
       void webContents.executeJavaScript("location.hostname = 'localhost'");
     }));
     assert.equal(prevented, true);
-    assert.equal(await page.evaluate(() => document.title), 'Private viewer fixture');
+    assert.equal(await page.evaluate(() => document.title), title);
     assert.equal(page.url(), localPage);
     // About links leave the sandbox through the OS. Other external URLs stay blocked.
     await viewer.evaluate(({ shell }) => {

@@ -31,6 +31,9 @@ test('the settings bridge gives the page settings, saved games and each part\'s 
     label: 'Miai ' + 'ABC'[index], mode, roles: ['play', 'review'], slot: { protocol: 'integrated' },
   }));
   writeFileSync(join(data, 'comparisons.json'), JSON.stringify({ 3: catalog('avoid_third'), 4: catalog('avoid_fourth') }));
+  const models = join(data, 'bundle', 'models');
+  mkdirSync(models, { recursive: true });
+  writeFileSync(join(models, 'release.txt'), '2612');
   const app = await _electron.launch({
     executablePath: process.env.ELECTRON,
     args: ['miai/riichi/local/tests/settings_main.mjs', `--data=${data}`],
@@ -58,7 +61,7 @@ test('the settings bridge gives the page settings, saved games and each part\'s 
     }
     assert.equal(await page.evaluate(() => typeof window.require), 'undefined');
     const empty = await page.evaluate(() => window.miaiDesktop.settings());
-    assert.deepEqual(Object.keys(empty).sort(), ['comparisonRevision', 'comparisons', 'usage', 'version']);
+    assert.deepEqual(Object.keys(empty).sort(), ['comparisonRevision', 'comparisons', 'modelVersion', 'usage', 'version']);
     const remote = { protocol: 'miai', host: '127.0.0.2', port: 12345, model: 'test' };
     const config = join(data, 'comparisons.json');
     assert.equal(empty.comparisonRevision, createHash('sha256').update(readFileSync(config)).digest('hex'));
@@ -79,9 +82,8 @@ test('the settings bridge gives the page settings, saved games and each part\'s 
     });
     assert.notEqual(saved.comparisonRevision, empty.comparisonRevision);
     assert.equal(saved.comparisonRevision, createHash('sha256').update(readFileSync(join(data, 'comparisons.json'))).digest('hex'));
-    assert.deepEqual([empty.usage.models, empty.usage.library, empty.usage.logs], [0, 0, 0]);
-    const models = join(data, 'bundle', 'models');
-    mkdirSync(models, { recursive: true });
+    assert.deepEqual([empty.usage.models, empty.usage.library, empty.usage.logs], [4, 0, 0]);
+    assert.equal(empty.modelVersion, '2612');
     writeFileSync(join(models, 'sha256.json'), '{"4": "00"}');
     writeFileSync(join(models, 'four'), Buffer.alloc(1000));
     mkdirSync(join(data, 'library', 'reviews'), { recursive: true });
@@ -89,7 +91,7 @@ test('the settings bridge gives the page settings, saved games and each part\'s 
     mkdirSync(join(data, 'logs', 'faults'), { recursive: true });
     writeFileSync(join(data, 'logs', 'faults', 'one'), Buffer.alloc(20));
     const settings = await page.evaluate(() => window.miaiDesktop.settings());
-    assert.deepEqual([settings.usage.models, settings.usage.library, settings.usage.logs], [1011, 300, 20]);
+    assert.deepEqual([settings.usage.models, settings.usage.library, settings.usage.logs], [1015, 300, 20]);
     assert.ok(settings.usage.profile > 0);
     // The HTTP cache sits inside profile/ and counts on its own line only.
     mkdirSync(join(data, 'profile', 'Cache', 'Cache_Data'), { recursive: true });
@@ -145,7 +147,7 @@ test('the settings bridge gives the page settings, saved games and each part\'s 
     });
     const partial = await page.evaluate(() => window.miaiDesktop.settings());
     assert.equal(partial.usage.cache, 'unavailable');
-    assert.equal(partial.usage.models, 1011);
+    assert.equal(partial.usage.models, 1015);
     assert.equal(partial.version, settings.version);
     assert.deepEqual(partial.comparisons, settings.comparisons);
   } finally {

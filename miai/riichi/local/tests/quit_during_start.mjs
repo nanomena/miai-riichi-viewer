@@ -14,7 +14,7 @@
 // The Initial Developer of the Original Code is nanomena.
 // All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 // Reserved.
-// Playwright waits for a renderer target. Exercise the hidden window before its first navigation.
+// Playwright waits for a renderer target. Exercise the hidden window before its first paint.
 import { app } from 'electron';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';

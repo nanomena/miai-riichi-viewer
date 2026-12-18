@@ -29,7 +29,6 @@ import sqlite3
 import time
 from typing import AsyncIterator, Callable, Iterator
 
-from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from miai.server.file_io import file_lock as lock_descriptor
@@ -51,7 +50,7 @@ from miai.riichi.miai_seats import MiaiSeats
 from miai.riichi.seat_identity import room_seat_ids_in
 from miai.riichi.table_commands import TableGateway, table_bots
 from miai.riichi.server.app import PLAYER_PATHS, create_app
-from miai.server.spa import mount_entry
+from miai.server.spa import mount_spa
 from miai.riichi.table_worker import table_resources
 from miai.riichi.worker.pools import ReviewModel, analysis_pool, assemble_review_model, preparation_pool
 from miai.riichi.worker.records import TenhouRecords, fetch_worker
@@ -235,17 +234,8 @@ def application(config: dict, sender: LocalSender, frontend: Path) -> Iterator[G
         server = create_app(request_log = sender, request_store = RequestStore(config['requests_dir']), backend = backend,
                             tables = tables, room_bus = rooms, frontend_dist = None)
         install_model_routes(server.app, tables, engines)
-        version = tables.bots_by_players[4].version
-        players = " ".join(sorted(analysis.hashes))
-        html = (frontend / 'index.html').read_text(encoding = 'utf-8').replace(
-            '<head>', '<head><meta name="miai-viewer" content="local">'
-            f'<meta name="miai-model-version" content="{version}" data-players="{players}">', 1)
-
-        async def index() -> HTMLResponse:
-            return HTMLResponse(html)
-
         server.app.mount('/media/riichi', StaticFiles(directory = frontend / 'media' / 'riichi'))
-        mount_entry(server.app, frontend, [*PLAYER_PATHS, '/settings', '/library'], index)
+        mount_spa(server.app, frontend_dist = str(frontend), routes = [*PLAYER_PATHS, '/settings', '/library'])
         yield server
 
 

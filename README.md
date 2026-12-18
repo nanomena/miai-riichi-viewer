@@ -12,6 +12,8 @@ The inference engine and model weights are available in [Mikiri](https://github.
 
 ![Miai Riichi Viewer analyzing a four-player self-play game in Japanese](docs/miai-riichi-viewer.jpg)
 
+You can paste a game log and select a seat as soon as the desktop window opens. The model list appears when the app is ready to review or play.
+
 ## Import local game logs
 
 In the desktop **Game library**, choose **Bulk import** and select one or more JSON files, each containing one tenhou.net/6 game. This includes Mahjong Soul exports in that format. The library shows how many games it added, skipped as duplicates or could not import. Expand the result to see failed filenames.

@@ -23,7 +23,7 @@ import { SettingsTable } from '../settingsTable';
 
 /** One full-width button per model. The caller decides which roles are available and
  *  whether one or several rows can be selected. Both home tabs keep the same height. */
-export function ModelChoices(props: { label: string; rows: readonly ModelRow[]; chosen: (row: ModelRow) => boolean; onPick: (row: ModelRow) => void; disabled: boolean }): JSX.Element {
+export function ModelChoices(props: { preparing: boolean; label: string; rows: readonly ModelRow[]; chosen: (row: ModelRow) => boolean; onPick: (row: ModelRow) => void; disabled: boolean }): JSX.Element {
   const t = useStrings(strings);
   const label = React.useId();
   return (
@@ -31,6 +31,7 @@ export function ModelChoices(props: { label: string; rows: readonly ModelRow[]; 
       <span id={label}>{props.label}</span>
       <div className="model-choices" role="group" aria-labelledby={label}>
         <SettingsTable rows={5} error={null} widths={[null]} head={null}>
+          {props.preparing && <tr><td className="settings-table-quiet"><span role="status">{t.preparingModels}</span></td></tr>}
           {props.rows.map(row => {
             const [name, aside] = modelDetails(row, t);
             return (

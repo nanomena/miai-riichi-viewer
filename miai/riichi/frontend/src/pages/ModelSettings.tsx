@@ -35,12 +35,13 @@ type Failure = 'botConnectError' | 'botUnavailable' | 'botSaveError' | 'modelsPr
  *  identity and goal or address. Settings only adds and removes models: which ones analyse a game, and which one plays, is chosen
  *  on the home page each time. The row after the last entry adds the models a MIAI Remote address serves, its form in
  *  that row. Nothing outside the box moves: the rows scroll inside it, and an error floats under it. */
-export function ModelSettings(props: { stored: StoredComparisons | null; bridge: ModelBridge; version: string; supported: readonly number[] }): JSX.Element {
+export function ModelSettings(props: { stored: StoredComparisons | null; bridge: ModelBridge; version: string | null }): JSX.Element {
   const { bridge } = props;
   const t = useStrings(strings);
   const sizes = useStrings(reviewerLabels);
   const [players, setPlayers] = React.useState<Players>(4);
-  const [stored, setStored] = React.useState(props.stored);
+  const [saved, setSaved] = React.useState<StoredComparisons | null>(null);
+  const stored = saved ?? props.stored;
   const [saving, setSaving] = React.useState(false);
   // Whether an address is being asked for its models.
   const [checking, setChecking] = React.useState(false);
@@ -59,15 +60,15 @@ export function ModelSettings(props: { stored: StoredComparisons | null; bridge:
   const busy = saving || checking;
   const items = stored?.[players] ?? [];
   const rows = modelRows(items, players);
-  const integrated = props.supported.includes(players);
+  const integrated = items.some(item => item.slot.protocol !== 'miai');
   const size = players === 4 ? sizes.fourPlayer : sizes.threePlayer;
   const error = failed === null ? null : failed.key === 'botDuplicates' ? t.botDuplicates(failed.count) : t[failed.key];
-  const engine = integrated ? `Mikiri (Miai ${props.version})` : `Mikiri · ${t.engineUnsupported}`;
+  const engine = stored === null ? t.preparingModels : integrated ? `Mikiri (Miai ${props.version})` : `Mikiri · ${t.engineUnsupported}`;
   async function saveList(next: Comparison[]): Promise<boolean> {
     setSaving(true);
     try {
       await bridge.saveComparisons(players, next);
-      setStored(old => old && { ...old, [players]: next });
+      setSaved({ ...stored!, [players]: next });
       return true;
     } catch {
       setFailed({ key: 'botSaveError' });

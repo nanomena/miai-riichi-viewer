@@ -18,7 +18,9 @@
 """A tiny viewer process for the Node and Electron lifecycle tests."""
 
 from contextlib import asynccontextmanager
+import json
 from pathlib import Path
+import select
 import sys
 
 from fastapi import FastAPI, Request, WebSocket
@@ -42,8 +44,15 @@ assert sys.argv[7:] == ['--models', str(models)]
 
 @asynccontextmanager
 async def lifespan(app):
-    if (data / 'hold').exists():
-        assert sys.stdin.buffer.read(1) == b''
+    while (data / 'hold').exists():
+        if select.select([sys.stdin], [], [], 0.05)[0]:
+            assert sys.stdin.buffer.read(1) == b''
+            (data / 'quit-during-warmup').touch()
+            break
+    catalog = {str(n): [dict(label = 'Miai A', roles = ['play', 'review'],
+                            slot = dict(protocol = 'integrated'), mode = 'first')] for n in (3, 4)}
+    (data / 'comparisons.json').write_text(json.dumps(catalog))
+    (data / 'library' / 'games').mkdir(parents = True, exist_ok = True)
     (data / 'warmed').touch()
     try:
         yield
@@ -58,6 +67,11 @@ app = FastAPI(lifespan = lifespan)
 async def home():
     (data / 'loaded').touch()
     return HTMLResponse('<title>Private viewer fixture</title>')
+
+
+@app.get('/api/human-check')
+async def services() -> dict:
+    return dict(site_key = None, majsoul_links = False, tenhou_dispatch = False, health = False)
 
 
 @app.post('/probe')

@@ -23,7 +23,7 @@ const data = resolve(app.commandLine.getSwitchValue('data'));
 app.setPath('userData', resolve(data, 'profile'));
 app.setPath('sessionData', resolve(data, 'profile'));
 app.whenReady().then(async () => {
-  serveSettings(data, resolve(data, 'bundle/models'), 'python', app.getAppPath());
+  serveSettings(data, resolve(data, 'bundle/models'), 'python', app.getAppPath(), Promise.resolve());
   const window = new BrowserWindow({
     show: false,
     webPreferences: viewerPreferences(),

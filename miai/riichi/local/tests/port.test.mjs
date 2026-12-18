@@ -96,7 +96,7 @@ test('portable windows retain the installed origin while only the child receives
       assert.equal(await viewer.evaluate(({ app }) => app.isPackaged), true);
       const page = await viewer.firstWindow();
       await page.waitForURL(origin + '/');
-      assert.equal(await page.title(), 'Private viewer fixture');
+      await page.waitForSelector('[data-tool=import]');
       await page.addScriptTag({ content: stores });
       const [port, host, body] = await page.evaluate(async () => {
         const response = await fetch('/probe', { method: 'POST', body: JSON.stringify(window.seats.load('test')) });

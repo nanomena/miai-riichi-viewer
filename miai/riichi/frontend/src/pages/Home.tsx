@@ -187,6 +187,7 @@ export default function Home(props: HomeProps): JSX.Element {
   const playRows = rowsFor(catalog(players), 'play');
   const opponentRow = playRows.find(row => (row.mode ?? rowKey(row)) === opponents[players]) ?? playRows.find(row => row.mode === startStyles[players]);
   const style = opponentRow?.mode ?? startStyles[players];
+  const preparing = desktop !== undefined && list === null && !listFailed;
   const listError = desktop !== undefined && listFailed ? t.botReadError : null;
   function pickReviewer(key: string): void {
     setSelections(old => {
@@ -370,7 +371,7 @@ export default function Home(props: HomeProps): JSX.Element {
           </div>
         </div>
         <div className="field">
-          <ModelChoices label={t.opponents} rows={playRows} chosen={row => row === opponentRow} onPick={pickOpponent} disabled={starting} />
+          <ModelChoices preparing={preparing} label={t.opponents} rows={playRows} chosen={row => row === opponentRow} onPick={pickOpponent} disabled={starting} />
           <p className="home-block-hint">{players === 4 ? t.rulesLine : t.rulesLineThree}</p>
         </div>
         <div className="link-anchor">
@@ -424,7 +425,7 @@ export default function Home(props: HomeProps): JSX.Element {
           </div>
         </div>
         <div className="field">
-          <ModelChoices label={t.models} rows={reviewers} chosen={reviewerChosen} onPick={row => pickReviewer(row.mode ?? rowKey(row))} disabled={busy !== null} />
+          <ModelChoices preparing={preparing} label={t.models} rows={reviewers} chosen={reviewerChosen} onPick={row => pickReviewer(row.mode ?? rowKey(row))} disabled={busy !== null} />
         </div>
         {hosted && <p className="home-block-hint">{t.reviewRulesLine}</p>}
         <ActionWithError error={error?.at === 'review' ? error.text : listError}>

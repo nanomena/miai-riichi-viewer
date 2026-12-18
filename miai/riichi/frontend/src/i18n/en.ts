@@ -125,6 +125,7 @@ export const en = {
   botUnavailable: 'No compatible model for this table size.',
   botReadError: 'Could not read the model list. Check comparisons.json in the data folder.',
   botSaveError: 'Could not save the model. Check the data folder and try again.',
+  preparingModels: 'Preparing models…',
   engineUnsupported: 'Not supported',
   sounds: 'Sounds',
   soundVolume: 'Volume',

@@ -27,6 +27,7 @@ export interface DesktopSettings {
   /** Names the lists above; a local review or table request quotes it with the entry's index. */
   comparisonRevision: string;
   version: string;
+  modelVersion: string;
   usage: Record<'models' | 'library' | 'profile' | 'logs' | 'cache', number | 'unavailable'>;
 }
 

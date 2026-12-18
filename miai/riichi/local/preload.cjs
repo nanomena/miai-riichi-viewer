@@ -81,6 +81,25 @@ if (process.isMainFrame) {
     background.addEventListener('pointermove', move);
     background.addEventListener('lostpointercapture', () => background.removeEventListener('pointermove', move), { once: true });
   });
+  // A hidden window can paint its background before React mounts. Wait for
+  // content in the actual page root and a frame with that content.
+  function report(ok) {
+    mount.disconnect();
+    window.removeEventListener('error', failed, true);
+    ipcRenderer.send('viewer:content', ok);
+  }
+  function failed(event) {
+    if (event.target instanceof HTMLScriptElement || event instanceof ErrorEvent) report(false);
+  }
+  const mount = new MutationObserver(() => {
+    if (document.getElementById('root')?.firstElementChild) {
+      mount.disconnect();
+      requestAnimationFrame(() => requestAnimationFrame(() => report(true)));
+    }
+  });
+  window.addEventListener('error', failed, true);
+  mount.observe(document, { childList: true, subtree: true });
+
   window.addEventListener('DOMContentLoaded', () => {
     const html = document.documentElement;
     html.classList.add('viewer-window');
