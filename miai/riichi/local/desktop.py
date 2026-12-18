@@ -20,21 +20,33 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-from pathlib import Path
+from contextlib import contextmanager
 import os
+from pathlib import Path
 import socket
 import threading
+from typing import Iterator, TYPE_CHECKING
 
 import uvicorn
 
-from miai.riichi.local.__main__ import open_viewer
-from miai.server.lifecycle import GameServer
-from miai.server.main import install_lifespan, served
-from miai.server.revision import running_commit
+if TYPE_CHECKING:
+    from miai.server.lifecycle import GameServer
+
+
+@contextmanager
+def bound_socket(owner: tuple[int, int], port: int) -> Iterator[socket.socket]:
+    """Reserve the route for Chromium. Only Uvicorn listens, after lifespan startup."""
+    with socket.socket() as listener:
+        # Match asyncio's TCP reuse policy for reopening a fixed development port.
+        if os.name == 'posix':
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        listener.bind(('127.0.0.1', port))
+        os.write(owner[1], listener.getsockname()[1].to_bytes(2, 'big'))
+        yield listener
 
 
 class DesktopServer(uvicorn.Server):
-    """Only the process that warmed its workers and bound the socket can announce the port."""
+    """Announce readiness only after every worker is warm and the socket is listening."""
 
     def __init__(self, config: uvicorn.Config, owner: tuple[int, int]) -> None:
         super().__init__(config)
@@ -62,11 +74,8 @@ class DesktopServer(uvicorn.Server):
             finally:
                 loop.call_soon_threadsafe(disconnected)
 
-        listener, = self.servers
-        address, = listener.sockets
-        port = address.getsockname()[1]
         try:
-            os.write(writer, port.to_bytes(2, 'big'))
+            os.write(writer, b'R')
         except (BrokenPipeError, ConnectionResetError):
             return
         threading.Thread(target = monitor, daemon = True).start()
@@ -84,6 +93,9 @@ def parent_pipes() -> tuple[int, int]:
 
 
 def desktop_server(game: GameServer, owner: tuple[int, int], port: int) -> DesktopServer:
+    from miai.server.main import install_lifespan, served
+    from miai.server.revision import running_commit
+
     game.app.state.served_commit = running_commit()
     install_lifespan(game)
     config = uvicorn.Config(served(game.app), host = '127.0.0.1', port = port, lifespan = 'on')
@@ -97,8 +109,11 @@ def main() -> None:
     parser.add_argument('--models', type = Path, required = True)
     args = parser.parse_args()
     owner = parent_pipes()
-    with open_viewer(args.data, args.models) as game:
-        desktop_server(game, owner, args.port).run()
+    with bound_socket(owner, args.port) as listener:
+        from miai.riichi.local.__main__ import open_viewer
+
+        with open_viewer(args.data, args.models) as game:
+            desktop_server(game, owner, args.port).run(sockets = [listener])
 
 
 if __name__ == '__main__':

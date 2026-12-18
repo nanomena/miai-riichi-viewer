@@ -17,7 +17,7 @@
 import type { SoundAction } from './sounds/trigger';
 import type { BotMode } from './generated/contract';
 import type { TenhouLog } from './review/review';
-import type { LibraryEntry } from './library';
+import type { LibraryEntry, LibraryImport } from './library';
 
 /** The desktop app's bridge (local/preload.cjs), present only in its windows: what the settings page reads and the
  *  actions it asks the app for. Sizes are bytes. */
@@ -72,6 +72,7 @@ export interface DesktopBridge {
   }>;
   /** The library's games, newest first. */
   library: () => Promise<LibraryEntry[]>;
+  importGames: () => Promise<LibraryImport | null>;
   gameLog: (id: string) => Promise<TenhouLog>;
   /** Replaces the size's whole model list. */
   saveComparisons: (players: 3 | 4, items: Comparison[]) => Promise<void>;

@@ -21,17 +21,23 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 import sys
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, WebSocket
 from fastapi.responses import HTMLResponse
 import uvicorn
 
-from miai.riichi.local.desktop import DesktopServer, parent_pipes
+from miai.riichi.local.desktop import DesktopServer, bound_socket, parent_pipes
 
 assert sys.argv[1:4] == ['-m', 'miai.riichi.local.desktop', '--data']
 data = Path(sys.argv[4])
 assert sys.argv[5] == '--port'
 port = int(sys.argv[6])
-assert sys.argv[7:] == ['--models', str(data / 'models')]
+executable = Path(sys.argv[0])
+if executable.name == 'python3':
+    assert port == 0
+    models = executable.parents[2] / 'app' / 'models'
+else:
+    models = data / 'models'
+assert sys.argv[7:] == ['--models', str(models)]
 
 
 @asynccontextmanager
@@ -54,6 +60,20 @@ async def home():
     return HTMLResponse('<title>Private viewer fixture</title>')
 
 
+@app.post('/probe')
+async def probe(request: Request) -> list[object]:
+    return [request.scope['server'][1], request.headers['host'], await request.json()]
+
+
+@app.websocket('/ws/rooms/test')
+async def room(socket: WebSocket) -> None:
+    await socket.accept()
+    await socket.send_json([socket.scope['server'][1], socket.headers['origin'], await socket.receive_json()])
+    await socket.close()
+
+
 if __name__ == '__main__':
     config = uvicorn.Config(app, host = '127.0.0.1', port = port, lifespan = 'on', log_level = 'error')
-    DesktopServer(config, parent_pipes()).run()
+    owner = parent_pipes()
+    with bound_socket(owner, port) as listener:
+        DesktopServer(config, owner).run(sockets = [listener])

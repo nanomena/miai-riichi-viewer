@@ -35,8 +35,9 @@ function start(t, port) {
 
 test('the owner opens the warmed application, then waits for its drain', async t => {
   const server = start(t, 0);
-  const address = await server.ready;
+  const address = await server.bound;
   try {
+    assert.equal(await server.ready(), address);
     assert.ok(server.recorded('warmed'));
     const response = await fetch(address);
     assert.equal(response.status, 200);
@@ -51,7 +52,7 @@ test('the owner opens the warmed application, then waits for its drain', async t
 
 test('a browser reset during navigation leaves the viewer able to drain', async t => {
   const server = start(t, 0);
-  const url = new URL(await server.ready);
+  const url = new URL(await server.ready());
   try {
     const socket = createConnection({ host: url.hostname, port: Number(url.port) });
     await once(socket, 'connect');
@@ -80,7 +81,7 @@ test('an unrelated listener on the same port can never signal readiness', async 
   await new Promise(resolve => other.listen(0, '127.0.0.1', resolve));
   t.after(() => other.close());
   const server = start(t, other.address().port);
-  await assert.rejects(server.ready, /exited/);
+  await assert.rejects(server.ready(), /exited/);
   await assert.rejects(server.finished, /exited/);
   assert.ok(!server.recorded('loaded'));
 });

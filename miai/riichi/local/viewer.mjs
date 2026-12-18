@@ -14,8 +14,8 @@
 // The Initial Developer of the Original Code is nanomena.
 // All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 // Reserved.
-// The child writes the bound port to its private stdout as two bytes
-// after warm-up. EOF in the opposite direction requests normal Uvicorn drain.
+// The child sends the reserved port (two bytes), then R after warm-up and listen.
+// EOF in the opposite direction requests normal Uvicorn drain.
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -32,23 +32,35 @@ export function startViewer(python, data, models, port) {
     child.once('error', reject);
     child.once('close', (code, signal) => {
       if (stopping && code === 0) resolve();
-      else reject(new Error(`Viewer server on port ${port} exited (${signal ?? code}). See its startup log.`));
+      else reject(new Error(`Viewer server (--port ${port}) exited (${signal ?? code}). See its startup log.`));
     });
   });
-  const ready = new Promise((resolve, reject) => {
-    const announce = () => {
-      const bytes = control.read(2);
-      if (bytes === null) return;
-      control.off('readable', announce);
-      resolve(`http://127.0.0.1:${bytes.readUInt16BE()}/`);
-    };
-    control.on('readable', announce);
-    control.on('error', reject);
-    finished.then(() => resolve(null), reject);
-  });
+  function read(size) {
+    return new Promise((resolve, reject) => {
+      const announce = () => {
+        const bytes = control.read(size);
+        if (bytes === null) return;
+        control.off('readable', announce);
+        resolve(bytes);
+      };
+      control.on('readable', announce);
+      control.once('error', reject);
+      finished.then(() => resolve(null), reject);
+      announce();
+    });
+  }
+  const bound = read(2).then(bytes => bytes && `http://127.0.0.1:${bytes.readUInt16BE()}/`);
   return {
-    ready,
+    bound,
+    async ready() {
+      const address = await bound;
+      const signal = await read(1);
+      if (!signal) return null;
+      if (signal.toString() !== 'R') throw new Error('Invalid viewer readiness signal');
+      return address;
+    },
     finished,
+    get stopping() { return stopping; },
     stop() {
       if (!stopping) {
         stopping = true;

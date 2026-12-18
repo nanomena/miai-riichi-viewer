@@ -41,8 +41,8 @@ test('the settings bridge gives the page settings, saved games and each part\'s 
     const page = await app.firstWindow();
     await page.waitForFunction(() => document.title === 'settings');
     assert.deepEqual(await page.evaluate(() => Object.keys(window.miaiDesktop).sort()), [
-      'autoUpdate', 'cancelProbe', 'caption', 'checkUpdates', 'clearCache', 'downloadUpdate', 'gameLog', 'languages', 'library',
-      'models', 'onUpdates', 'openData', 'probe', 'saveComparisons', 'settings', 'tenhouSounds', 'updates',
+      'autoUpdate', 'cancelProbe', 'caption', 'checkUpdates', 'clearCache', 'downloadUpdate', 'gameLog', 'importGames',
+      'languages', 'library', 'models', 'onUpdates', 'openData', 'probe', 'saveComparisons', 'settings', 'tenhouSounds', 'updates',
     ]);
     assert.deepEqual(await page.evaluate(() => window.miaiDesktop.languages),
       await app.evaluate(({ app }) => app.getPreferredSystemLanguages()));
@@ -114,6 +114,28 @@ test('the settings bridge gives the page settings, saved games and each part\'s 
     assert.ok(listed[0].savedAt > 0);
     assert.deepEqual(await page.evaluate(id => window.miaiDesktop.gameLog(id), unreadable), broken);
     await assert.rejects(page.evaluate(() => window.miaiDesktop.gameLog('../../bots')), /Unknown game/);
+    const source = join(data, '牌譜 1.json');
+    const bad = join(data, 'bad.json');
+    writeFileSync(source, JSON.stringify(sanma));
+    writeFileSync(bad, JSON.stringify(broken));
+    const choose = filePaths => app.evaluate(({ dialog }, filePaths) => {
+      dialog.showOpenDialog = async (parent, options) => {
+        if (!parent || !options.properties.includes('multiSelections') || options.filters[0].extensions[0] !== 'json') {
+          throw new Error('Expected a multi-select JSON dialog on the requesting window');
+        }
+        return { canceled: filePaths.length === 0, filePaths };
+      };
+    }, filePaths);
+    await choose([]);
+    assert.equal(await page.evaluate(() => window.miaiDesktop.importGames()), null);
+    await choose([bad, source]);
+    assert.deepEqual(await page.evaluate(() => window.miaiDesktop.importGames()),
+      { added: 1, duplicates: 0, failed: ['bad.json'] });
+    const imported = (await page.evaluate(() => window.miaiDesktop.library())).find(game => game.id !== kept);
+    assert.deepEqual(await page.evaluate(id => window.miaiDesktop.gameLog(id), imported.id), sanma);
+    await choose([source]);
+    assert.deepEqual(await page.evaluate(() => window.miaiDesktop.importGames()),
+      { added: 0, duplicates: 1, failed: [] });
     assert.equal(settings.version, await app.evaluate(({ app }) => app.getVersion()));
     assert.equal(await page.evaluate(() => window.miaiDesktop.clearCache()), 0);
 

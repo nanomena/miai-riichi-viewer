@@ -1,0 +1,74 @@
+# SPDX-License-Identifier: CPAL-1.0
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux viewer
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: viewer
+    steps:
+      - name: Check out Viewer
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: viewer
+          persist-credentials: false
+
+      - name: Check out Mikiri
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: nanomena/mikiri
+          ref: 05481ce19ef2c0ad3bc366204fa2584005a33796 # v2612
+          path: mikiri
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+
+      - name: Install Python dependencies
+        run: python -m pip install -r requirements-dev.txt
+
+      - name: Build and install native libraries
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target viewer_native --parallel
+          cmake --install build --prefix .
+
+      - name: Run Python tests
+        run: python -m pytest -q miai/riichi/tests
+
+      - name: Build desktop frontend
+        run: |
+          npm ci
+          python scripts/riichi_table_sounds.py
+          npm run build
+
+      - name: Enable Chromium sandboxing for Electron and portable test builds
+        run: |
+          sudo apparmor_parser -r <<EOF
+          abi <abi/4.0>,
+          profile viewer-tests "$PWD/node_modules/{electron/dist/electron,viewer-*/Viewer}" flags=(unconfined) {
+            userns,
+          }
+          EOF
+
+      - name: Run desktop tests under Xvfb
+        run: |
+          node node_modules/electron/install.js
+          ELECTRON="$PWD/node_modules/electron/dist/electron" PYTHONPATH="$PWD" \
+            xvfb-run -a -s '-screen 0 1920x1080x24' \
+              node --test --test-concurrency=1 miai/riichi/local/tests/*.test.mjs

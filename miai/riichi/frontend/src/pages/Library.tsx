@@ -16,7 +16,7 @@
 // Reserved.
 import React from 'react';
 import { desktop } from '../desktop';
-import type { LibraryEntry } from '../library';
+import type { LibraryEntry, LibraryImport } from '../library';
 import { LibraryView, NO_FILTERS, type LibraryFilters } from './LibraryView';
 
 /** Opens a game of the library on the review home: the home reads which one from its history entry, so the log never
@@ -40,6 +40,26 @@ export default function Library(props: { navigate: (path: string) => void }): JS
   });
   const [games, setGames] = React.useState<LibraryEntry[] | null>(null);
   const [failed, setFailed] = React.useState(false);
+  const [importing, setImporting] = React.useState(false);
+  const [result, setResult] = React.useState<LibraryImport | 'failed' | null>(null);
+  async function importGames() {
+    setImporting(true);
+    try {
+      const batch = await desktop!.importGames();
+      if (batch === null) return;
+      try {
+        setGames(await desktop!.library());
+        setFailed(false);
+      } catch {
+        setFailed(true);
+      }
+      setResult(batch);
+    } catch {
+      setResult('failed');
+    } finally {
+      setImporting(false);
+    }
+  }
   React.useEffect(() => {
     let live = true;
     desktop!.library().then(read => { if (live) setGames(read); }, () => { if (live) setFailed(true); });
@@ -51,6 +71,7 @@ export default function Library(props: { navigate: (path: string) => void }): JS
   };
   return (
     <LibraryView games={games} failed={failed} filters={kept.filters} page={kept.page} scroll={kept.scroll} navigate={props.navigate}
+      importing={importing} result={result} onImport={importGames}
       onFilters={filters => keep({ filters, page: 0, scroll: 0 })}
       onPage={page => keep({ ...kept, page, scroll: 0 })}
       onOpen={(game, scroll) => { keep({ ...kept, scroll }); openGame(props.navigate, game); }} />

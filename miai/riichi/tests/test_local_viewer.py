@@ -34,7 +34,7 @@ from miai.riichi.tests.table_fakes import fixed_branch_deal
 from miai.requests.middleware import RequestLogMiddleware
 from miai.riichi.local.records import LocalSender
 from miai.riichi.local import __main__ as viewer, packages
-from miai.riichi.local.desktop import desktop_server
+from miai.riichi.local.desktop import bound_socket, desktop_server
 from miai.riichi.tables import TableService
 from riichi_runtime.seats.decision import SeatConflict, StaleRequest, UnknownSeat
 from riichi_runtime.seats.service import SeatService
@@ -263,23 +263,26 @@ def test_desktop_owner_receives_the_local_viewer_only_after_listening(viewer_ser
     async def run():
         owner, child = socket.socketpair()
         with owner, child, viewer_server() as (game, _):
-            server = desktop_server(game, (child.fileno(), child.fileno()), 0)
-            async with asyncio.TaskGroup() as group:
-                group.create_task(server.serve())
-                reader, writer = await asyncio.open_connection(sock = owner)
-                try:
-                    port = int.from_bytes(await reader.readexactly(2), 'big')
-                    assert sorted(warmed) == [3, 4]
-                    response, request = await asyncio.open_connection('127.0.0.1', port)
-                    request.write(b'GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n')
-                    await request.drain()
-                    reply = await response.read()
-                    request.close()
-                    await request.wait_closed()
-                    assert reply.startswith(b'HTTP/1.1 200') and b'constructed page' in reply
-                finally:
-                    writer.close()
-                    await writer.wait_closed()
+            pipes = child.fileno(), child.fileno()
+            server = desktop_server(game, pipes, 0)
+            with bound_socket(pipes, 0) as listener:
+                async with asyncio.TaskGroup() as group:
+                    group.create_task(server.serve(sockets = [listener]))
+                    reader, writer = await asyncio.open_connection(sock = owner)
+                    try:
+                        port = int.from_bytes(await reader.readexactly(2), 'big')
+                        assert await reader.readexactly(1) == b'R'
+                        assert sorted(warmed) == [3, 4]
+                        response, request = await asyncio.open_connection('127.0.0.1', port)
+                        request.write(b'GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n')
+                        await request.drain()
+                        reply = await response.read()
+                        request.close()
+                        await request.wait_closed()
+                        assert reply.startswith(b'HTTP/1.1 200') and b'constructed page' in reply
+                    finally:
+                        writer.close()
+                        await writer.wait_closed()
             assert server.should_exit
     asyncio.run(run())
 

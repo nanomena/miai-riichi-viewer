@@ -71,12 +71,12 @@ def round_links(log: dict) -> str:
     return "".join(VIEWER + quote(line, safe = ",()") + "\n" for line in lines)
 
 
-def write_once(path: Path, data: bytes) -> None:
+def write_once(path: Path, data: bytes) -> bool:
     """Write ``data`` at ``path`` unless something is already there: a name is only ever given to one content (the same
-    game, the same record), so what is there stays. The file appears complete or not at all."""
+    game, the same record), so what is there stays. Return whether this writer published the file."""
 
     if path.exists():
-        return
+        return False
     with tempfile.NamedTemporaryFile(dir = path.parent, prefix = f".{path.name}", suffix = ".partial", delete = False) as handle:
         partial = Path(handle.name)
         handle.write(data)
@@ -85,10 +85,11 @@ def write_once(path: Path, data: bytes) -> None:
     try:
         os.link(partial, path)
     except FileExistsError:
-        return
+        return False
     finally:
         partial.unlink()
     sync_directory(path.parent)
+    return True
 
 
 class GameLogs:
@@ -98,12 +99,12 @@ class GameLogs:
         self.directory = Path(directory)
         self.directory.mkdir(parents = True, exist_ok = True)
 
-    def put(self, log: dict) -> str:
-        """Keep a game's log; its id, whether it was kept now or before."""
+    def put(self, log: dict) -> tuple[str, bool]:
+        """Keep the original log and return its game id and whether it was newly saved."""
 
         id = game_id(log)
-        write_once(self.directory / f"{id}.json", json.dumps(log, ensure_ascii = False, separators = (",", ":")).encode("utf-8"))
-        return id
+        data = json.dumps(log, ensure_ascii = False, allow_nan = False, separators = (",", ":")).encode("utf-8")
+        return id, write_once(self.directory / f"{id}.json", data)
 
     def read(self, id: str) -> bytes | None:
         """The log kept under ``id`` as it was written; None when no game has that id. ``id`` may come from a visitor:

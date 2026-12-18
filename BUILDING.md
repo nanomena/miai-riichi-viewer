@@ -25,10 +25,16 @@ npm ci
 python scripts/riichi_table_sounds.py
 npm run build
 node node_modules/electron/install.js
-ELECTRON="$PWD/node_modules/electron/dist/electron" PYTHONPATH="$PWD" xvfb-run -a node --test --test-concurrency=1 miai/riichi/local/tests/*.test.mjs
+ELECTRON="$PWD/node_modules/electron/dist/electron" PYTHONPATH="$PWD" \
+  xvfb-run -a -s '-screen 0 1920x1080x24' \
+    node --test --test-concurrency=1 miai/riichi/local/tests/*.test.mjs
 ```
 
 The tests exercise local play, resume, editing, review, simulation and take-over with constructed model outputs. They use the native rule and projection libraries. The tests run without an account or a message broker.
+
+The window drag test needs room to move the 1280-pixel-wide window. The Xvfb command above provides a 1920×1080 display. On Ubuntu 24.04, the CI runner uses an AppArmor profile for the Electron and portable test executables so Chromium can create its sandbox with user namespaces.
+
+The [Linux viewer check](.github/workflows/ci.yml) runs these steps on each pull request and on pushes to `main`. Add desktop tests as `miai/riichi/local/tests/*.test.mjs`. The suite runs one file at a time under Xvfb so tests can reuse local ports.
 
 ## Running with models
 
@@ -44,13 +50,17 @@ For later starts repeat only the last command with the same data directory and p
 
 ## Desktop startup
 
-After it acquires the profile lock, Electron starts Python and prepares a hidden window concurrently. Python checks every package before loading the distinct models in parallel. Bots using the same package share one handle. The review pool runs the three-player and four-player first hands concurrently. Both reviews, seat and table warm-up, and listener startup must finish before Python announces the address. Electron then loads the page from that address and waits for both page load and the first paint before showing the window.
+After it acquires the profile lock, Electron starts Python. Python binds a socket and sends its port to Electron so it can prepare a hidden window during engine startup. Python checks every package before loading the distinct models in parallel. Bots using the same package share one handle. The review pool runs the three-player and four-player first hands concurrently. Both reviews, seat and table warm-up, and listener startup must finish before Python sends the readiness byte. Electron then loads the page and waits for both page load and the first paint before showing the window.
 
 To measure a build, use a separate test profile. Time a fresh profile and a reopen separately, keeping the same runtime, frontend and models for both builds. Record elapsed time from process launch to the private readiness message, visible home page and a successful interaction, such as opening the import dialog. Check that closing the last window releases the listener. Test a failed digest in a disposable copy and confirm that the error dialog appears. The fixture-based tests above exercise the lifecycle without measuring real model startup.
 
 ## Portable builds
 
 The same Electron entry point starts both builds. In a portable build, place the installed `models/` directory under `resources/app/` next to `miai/`, and the Python environment under `resources/python/`. Keep the generated frontend in `miai/riichi/frontend/dist/`. The app reads the bundled models directly. Game records, settings and logs stay in the user data directory across upgrades. No source patch is needed.
+
+The portable app asks the OS for a free loopback port on every launch. Python sends the bound port as two bytes over the private pipe before it starts listening. It sends a separate `R` once the listener is ready. Before the `ready` event, Electron sets Chromium’s `host-rules` switch to route connections for `127.0.0.1:17867` to that listener. The windows keep the 0.90 and 0.91 origin for navigation, saved seats, preferences and sound packs. Source builds still use the requested `--port` directly.
+
+The Linux port test needs `127.0.0.1:17867` free to seed a temporary profile. It then occupies that port and checks HTTP and WebSocket traffic across two portable launches. Run it again when changing Electron or the startup sequence.
 
 ## Publishing desktop updates
 
