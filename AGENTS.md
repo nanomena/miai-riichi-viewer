@@ -108,3 +108,9 @@ provides desktop features such as Settings and Library.
   any missing checks, including real-window review if models were unavailable.
   Keep private records, credentials, signing keys and weights out of commits
   and PRs.
+
+## GitHub release notes
+
+End each **What's new** bullet with direct links to the merged pull requests
+that shipped the change. Follow the [release checklist](BUILDING.md#github-release-notes)
+when drafting or editing a release.

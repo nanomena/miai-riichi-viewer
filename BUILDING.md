@@ -83,11 +83,28 @@ Both archives contain a single top-level `Miai Riichi Viewer` directory. Name th
 node scripts/sign_updates.mjs "$TAG" "$RELEASE_DIR" < "$SIGNING_KEY"
 ```
 
-Upload both archives and `updates.json` together before making the release Latest. Check the packaged Settings page on both platforms. Test a current install and an older build through download, exit, and reopening. Source builds have no automatic update channel.
+[Check the release notes](#github-release-notes) and upload both archives and `updates.json` before making the release Latest. Check the packaged Settings page on both platforms. Test a current install and an older build through download, exit, and reopening. Source builds have no automatic update channel.
 
 On Windows, extract both packages as the same standard user on an interactive desktop. Launch the executable with no arguments, open Settings, close all windows and reopen it with the same profile. A service session has no visible desktop, and running elevated can leave the profile owned by Administrators. Keep hardware acceleration at its default for this check.
 
 For the first upgrade from 0.90, close the old app and open the freshly extracted 0.91 copy. Confirm that the existing library and settings are available. The 0.90 release has no update channel.
+
+### GitHub release notes
+
+1. Compare the previous release tag with the commit being packaged. Use
+   `git log --first-parent --oneline "$PREVIOUS_TAG..$RELEASE_COMMIT"` to find
+   the merged pull requests for each change players will see.
+2. In **What's new**, describe each change in player terms. End each bullet with
+   a linked PR number. When several PRs shipped one change, group their links
+   in the same parentheses, as in [0.92](https://github.com/nanomena/miai-riichi-viewer/releases/tag/0.92.build261217).
+3. Preview the draft and check that each link opens the PR that shipped the
+   change. Keep upgrade instructions, downloads and licenses in their own sections.
+
+Example Markdown for a single change
+
+```markdown
+- Switching between scores and point differences keeps the board visible. ([#3](https://github.com/nanomena/miai-riichi-viewer/pull/3))
+```
 
 ## Source layout
 
