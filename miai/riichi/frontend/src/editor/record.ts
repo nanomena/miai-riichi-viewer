@@ -21,6 +21,7 @@ import { rulesFor } from '../board/rules.js';
 import type { TableRules } from '../board/rules.js';
 import type { BotMode } from '../generated/contract.js';
 import { modesFor, type MjaiEvent, type Players } from '../review/review.js';
+import { payments } from './order.js';
 import { concealed, observe } from './sources.js';
 
 /** A record's seats, as its deal names them. */
@@ -60,9 +61,13 @@ export interface Position {
 
 type Context = Omit<Position, 'events' | 'drawSlot'>;
 
-/** A record holds no tile set aside: what it says is all of it. */
+/** A record holds no tile set aside: what it says is all of it. Its riichi acceptances carry the scores after payment,
+ *  worked out from the deal's as every edit keeps them (`payments`): a record written elsewhere may name only the seat
+ *  that paid. */
 export function readHistory(events: MjaiEvent[], { seat, east, mode, source }: Context): Position {
-  return { seat, east, mode, source, events: viewerHistory(events, seat), drawSlot: null };
+  const record = viewerHistory(events, seat);
+  payments(record);
+  return { seat, east, mode, source, events: record, drawSlot: null };
 }
 
 /** Start an East 1 record with an unknown deal and an indicator to choose. The dealer also has a first draw to choose. */

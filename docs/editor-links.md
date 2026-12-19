@@ -45,7 +45,8 @@ def editor_link(position: dict) -> str:
    per seat), `dora_marker` and `tehais` (each seat's 13 dealt tiles).
 3. The play so far, in order: `tsumo`, `dahai` (with `tsumogiri`), `chi`, `pon` and `daiminkan` (with `target`,
    `pai` and `consumed`), `ankan` (`consumed`), `kakan` (`pai` and `consumed`), `reach` just before its discard,
-   `dora` after a kan, and `kita` at three players.
+   `reach_accepted` (`actor`) once that discard passes without a win, `dora` after a kan, and `kita` at three players.
+   The page works out each `reach_accepted`'s `scores` from `start_kyoku`'s, so a link may leave them out.
 4. The last event also carries what the seat holds now: `tehai_seat` (the same seat), `tehai` (its concealed tiles,
    with a draw it has not yet discarded last) and `tehai_drawn` (that draw, or `null`).
 
