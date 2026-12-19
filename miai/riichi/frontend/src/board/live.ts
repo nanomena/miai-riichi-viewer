@@ -150,11 +150,19 @@ export function openingStep(steps: readonly TableState[], last: number, finalSee
   return first;
 }
 
+type SeatWords = Pick<RiichiStrings, 'selfSeat' | 'nextSeat' | 'oppositeSeat' | 'previousSeat'>;
+
+/** Each seat called by where it sits from the viewer (自家, 下家, 対面, 上家): a review's names with the players' names off. */
+export function placeNames(table: Deal, players: number, viewer: number, t: SeatWords): string[] {
+  const where = [t.selfSeat, t.nextSeat, t.oppositeSeat, t.previousSeat];
+  return Array.from({ length: players }, (_, seat) => where[tablePlace(table, seat, viewer)]);
+}
+
 /** The names a live table shows: each Miai seat's with where it sits from the viewer, since the three carry one name; a Miai
  * in the viewer's own seat (Simulate) reads 自家. */
-export function tableNames(table: Deal, names: readonly string[], viewer: number, miaiSeats: readonly number[], t: Pick<RiichiStrings, 'botSeat' | 'selfSeat' | 'nextSeat' | 'oppositeSeat' | 'previousSeat'>): string[] {
-  const where = [t.selfSeat, t.nextSeat, t.oppositeSeat, t.previousSeat];
-  return names.map((name, seat) => (miaiSeats.includes(seat) ? t.botSeat(name, where[tablePlace(table, seat, viewer)]) : name));
+export function tableNames(table: Deal, names: readonly string[], viewer: number, miaiSeats: readonly number[], t: SeatWords & Pick<RiichiStrings, 'botSeat'>): string[] {
+  const where = placeNames(table, names.length, viewer, t);
+  return names.map((name, seat) => (miaiSeats.includes(seat) ? t.botSeat(name, where[seat]) : name));
 }
 
 /** What a step says to a screen reader: who discarded what (a riichi with its discard, as the table shows it), who

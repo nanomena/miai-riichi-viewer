@@ -343,18 +343,14 @@ html.viewer-window:has(body .page) { scrollbar-gutter: auto; }
   box-shadow: var(--shadow-panel); overflow: hidden; display: flex; flex-direction: column; min-width: 0;
 }
 .game-table .game-pane-header { border-radius: 0; }
-/* Fixed tracks for the brand, viewer and mode. Each auto track holds a separator. */
+/* The brand, the game's length and the review's style each hold a track of the brand's width, so every "·" stands in
+   one place in every language, and a live table's length where a review's is. A longer entry (the editor's) widens
+   its own track. Each auto track holds a separator. */
 .game-table > .game-pane-header .header-left {
-  display: grid; grid-template-columns: 108px auto 128px auto 120px auto 132px; column-gap: 6px; align-items: center;
+  display: grid; grid-auto-flow: column; grid-template-columns: 108px; grid-auto-columns: auto minmax(108px, max-content);
+  column-gap: 6px; align-items: center;
 }
-/* A review also fits the game length and original link on this line. Only the viewer's name can shrink. */
-.rr-room.review.playing .header-left {
-  grid-template-columns: 108px auto minmax(0, 128px) auto 120px;
-  grid-auto-flow: column; grid-auto-columns: max-content;
-  flex-shrink: 1; min-width: 0;
-}
-.game-table > .game-pane-header .header-left > * { justify-self: start; white-space: nowrap; min-width: 0; max-width: 100%; }
-.game-table > .game-pane-header .header-link { overflow: hidden; text-overflow: ellipsis; }
+.game-table > .game-pane-header .header-left > * { justify-self: start; white-space: nowrap; }
 /* Each "·" leads the text after it, 4px before it, since that text keeps its place; the track before takes the slack. */
 .game-table > .game-pane-header .header-sep { margin: 0 -2px 0 0; }
 .table-area { position: relative; flex: 1; }

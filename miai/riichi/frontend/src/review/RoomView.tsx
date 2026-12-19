@@ -31,7 +31,8 @@ import type { HandSummary } from '../board/replay';
 import { closeness, modeName, policyOnly } from './review';
 import type { Belief } from './review';
 import { DrawPanel, FinalPanel, NagashiPanel, WinPanel } from '../board/Settlement';
-import { tableNames } from '../board/live';
+import { placeNames, tableNames } from '../board/live';
+import { NamesSwitch, useNamesShown } from '../seatNames';
 import { NewTabMark } from '../newTab';
 import { HoldButton } from './HoldButton';
 import { ModelSwitch } from './ModelSwitch';
@@ -175,8 +176,10 @@ export function RoomView(props: RoomViewProps): JSX.Element {
   const read = React.useMemo(() => readReview(shown.review), [shown.review]);
   const { view, byStep } = read;
   const { steps, hands, stepAt } = view;
+  const [namesShown, changeNames] = useNamesShown();
   const review = React.useMemo(() => ({ ...shown.review,
-    names: tableNames(steps[0], seating.names, seating.seat, seating.miai_seats, t) }), [shown.review, steps, seating, t]);
+    names: namesShown ? tableNames(steps[0], seating.names, seating.seat, seating.miai_seats, t)
+      : placeNames(steps[0], seating.names.length, seating.seat, t) }), [shown.review, steps, seating, namesShown, t]);
   const viewer = review.seat;
   // Walk in replay order so a dealer's opening decision can only be a stop once.
   const { handStarts, turnStops, differStops } = React.useMemo(() => {
@@ -328,7 +331,6 @@ export function RoomView(props: RoomViewProps): JSX.Element {
     </>
   );
 
-  const [viewBefore, viewAfter] = t.viewOf.split('{name}').map(part => part.trim());
   const counts = roomRows(props.layout);
   const policy = policyOnly(review);
   const total = review.summary;
@@ -343,9 +345,9 @@ export function RoomView(props: RoomViewProps): JSX.Element {
           connected
           onHome={props.onHome}
           links={[
-            { label: viewBefore || undefined, value: <span title={review.names[viewer]}>{review.names[viewer]}</span>, after: viewAfter || undefined },
-            ...(review.mode === 'custom' ? [] : [{ label: t.mode, value: modeName(t, review.mode) }]),
-            { label: t.gameLength, value: review.east ? t.eastOnly : t.hanchan },
+            // The game's length first, where a game's own header has it, then the style it was read in.
+            { value: review.east ? t.eastOnly : t.hanchan },
+            ...(review.mode === 'custom' ? [] : [{ value: modeName(t, review.mode) }]),
             ...(review.edited && props.branching?.original ? [{
               label: t.edited,
               value: <a href={`/r/${review.edited.review}`} className="header-original"
@@ -358,8 +360,8 @@ export function RoomView(props: RoomViewProps): JSX.Element {
             }] : []),
           ]}
           right={(
-            // The analysis panels' switch; switches added later stand to its left.
-            <OddsSwitch ui={ui} disabled={false} />
+            // The switches, the newest leftmost: the players' names, then the marks.
+            <><NamesSwitch shown={namesShown} onChange={changeNames} /><OddsSwitch ui={ui} disabled={false} /></>
           )}
         />
         <div className="table-area" ref={table}>

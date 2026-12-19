@@ -58,7 +58,6 @@ export const ja: RiichiStrings = {
 
   player: 'プレイヤー',
   scoring: '配点',
-  mode: '順位方針',
   modeHuman: '（試験版）ラス回避',
   modeFirst: 'トップ\u200B狙い', // a zero-width space: where the name takes two lines, it breaks between its words
   modeBalanced: 'バランス',
@@ -184,8 +183,6 @@ export const ja: RiichiStrings = {
   dispatchUnfilled: '2 分以内に卓が揃わなかったため、Miai は個室を出ました~',
   dispatchFailed: 'Miai は個室に入れませんでした。もう一度派遣してください~',
 
-  // The seat a review is from, the player's name at {name}.
-  viewOf: '{name} 視点',
   scoreboard: '局一覧',
   openHands: '手牌公開',
   navScoreboard: '局一覧',
@@ -290,6 +287,7 @@ export const ja: RiichiStrings = {
   colPick: '推奨',
   colPlayed: '実戦',
   navOdds: 'マーク',
+  navNames: '名前',
   loading: '検討を読み込み中…',
   queued: (ahead: number) => ahead > 0 ? `検討待ち · 前に ${ahead} 件` : '検討待ち',
   running: '牌譜を検討しています…',
