@@ -55,7 +55,7 @@ export interface RoomViewProps {
   initialOdds?: boolean;
   /** The debug page's: the step's riichi already looked into. */
   initialDeclaring?: boolean;
-  /** Told each step the room stands on, the one it opens on included. */
+  /** Told each step the room moves to; the one it opens on is the address's own. */
   onStep?: (step: number) => void;
   onHome: () => void;
   /** Playing on from the frame on the table; without it (the debug page) the buttons stay off. */
@@ -198,8 +198,6 @@ export function RoomView(props: RoomViewProps): JSX.Element {
     ? Math.min(Math.max(props.initialStep, 0), steps.length - 1)
     : (review.branch ? stepAt[review.branch.at - 1] : undefined)
       ?? (review.edited ? stepAt[review.edited.focus] : undefined) ?? hands[0]?.start ?? 0));
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- Tells each new step; onStep (Room's keepStep) only writes the address and is rebuilt every render.
-  React.useEffect(() => { props.onStep?.(idx); }, [idx]);
   const [open, setOpen] = React.useState(props.initialOpen ?? false);
   const [showHands, setShowHands] = React.useState(props.initialHands ?? false);
   const [showTurns, setShowTurns] = React.useState(false);
@@ -223,7 +221,7 @@ export function RoomView(props: RoomViewProps): JSX.Element {
   }, [showHands]);
   // One value a step: the panels' rows, and the zoom they name, hold while it does.
   const at = React.useMemo(() => decisionAt(read, idx), [read, idx]);
-  const go = (i: number | undefined) => { if (i !== undefined) { setIdx(i); ui.leave(); } };
+  const go = (i: number | undefined) => { if (i !== undefined) { setIdx(i); ui.leave(); props.onStep?.(i); } };
   // Every way to step runs round: past the review summary it starts again from the top, and before the
   // first stop it wraps to the summary. A list with no other place to go leaves its button off.
   const wrap = (target: number | undefined) => (target === idx ? undefined : target);

@@ -30,6 +30,7 @@ import { Board } from '../board/Board';
 import type { BoardEdit } from '../board/Board';
 import { PositionContext } from '../Viewer';
 import { decodeLink, encodeLink } from '../editor/editLink';
+import { useSettle } from '../settle';
 import {
   openingTurn, seatWindOf, recordTarget, replacedSlot, inHand, viewOf, EMPTY, NEXT_AT, afterOwnCall, blankPosition, declaresNext, canDelete, clearHand, clearPlay, conflictOf,
   deleteAt, forcedCut, frameAfter, handSize, isEmptyAt, jumpTo as jumpToStep, left, meldStep, nextFocus, pickConflict, frameStops,
@@ -89,13 +90,12 @@ async function opening(t: RiichiStrings): Promise<Position> {
 export default function EditorPage(props: { navigate: (path: string) => void }): JSX.Element {
   const address = React.useRef(window.location.href);
   const [visit, setVisit] = React.useState(0);
-  const writing = React.useRef<{ latest: number; timer: number | null }>({ latest: 0, timer: null });
+  const settle = useSettle();
+  const latest = React.useRef(0); // the newest position asked for, so a slower encoding never overwrites it
   React.useEffect(() => {
     const cancelWrite = () => {
-      const w = writing.current;
-      w.latest++;
-      if (w.timer !== null) window.clearTimeout(w.timer);
-      w.timer = null;
+      latest.current++;
+      settle.cancel();
     };
     const openAddress = () => {
       if (window.location.href === address.current) return;
@@ -110,23 +110,19 @@ export default function EditorPage(props: { navigate: (path: string) => void }):
       window.removeEventListener('hashchange', openAddress);
       cancelWrite();
     };
-  }, []);
+  }, [settle]);
   const keepAddress = React.useCallback((p: Position) => {
-    const w = writing.current;
-    const mine = ++w.latest;
+    const mine = ++latest.current;
     const opened = window.location.href;
-    if (w.timer !== null) window.clearTimeout(w.timer);
-    w.timer = window.setTimeout(() => {
-      if (mine !== w.latest) return;
-      w.timer = null;
+    settle.after(() => {
       encodeLink(p).then(hash => {
-        if (mine === w.latest && window.location.href === opened) {
+        if (mine === latest.current && window.location.href === opened) {
           window.history.replaceState(null, '', `/e${hash}`);
           address.current = window.location.href;
         }
       }).catch(() => undefined);
-    }, 300);
-  }, []);
+    });
+  }, [settle]);
   return <OpenedPosition key={visit} navigate={props.navigate} onPosition={keepAddress} />;
 }
 

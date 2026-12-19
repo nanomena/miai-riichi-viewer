@@ -23,12 +23,24 @@ const DATABASE = 'miai-sounds';
 const CHANNEL = 'miai-sounds';
 const STORES = ['packs', 'settings', 'tables'];
 
+// An app's web view may give the page no storage (`localStorage` is null) or refuse writes: the level is then the
+// default, and a level set lasts as long as the page.
 export function storedLevel(): number {
-  return readLevel(localStorage.getItem(LEVEL_KEY));
+  let kept: string | null;
+  try {
+    kept = localStorage.getItem(LEVEL_KEY);
+  } catch {
+    kept = null;
+  }
+  return readLevel(kept);
 }
 
 export function storeLevel(level: number): void {
-  localStorage.setItem(LEVEL_KEY, String(level));
+  try {
+    localStorage.setItem(LEVEL_KEY, String(level));
+  } catch {
+    // Kept by the settings page's own state only.
+  }
 }
 
 function answer<T>(request: IDBRequest<T>): Promise<T> {

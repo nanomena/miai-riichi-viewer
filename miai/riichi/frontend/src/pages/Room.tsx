@@ -28,6 +28,7 @@ import type { BranchActions } from '../review/RoomView';
 import { useTilesReady } from '../board/Tile';
 import { useHumanCheck } from '../humanCheck';
 import { useModelReviews } from '../review/models';
+import { useSettle } from '../settle';
 import type { MainReview } from '../review/models';
 
 const POLL_MS = 1500;
@@ -56,6 +57,7 @@ export default function Room(props: RoomProps): JSX.Element {
   const [offline, setOffline] = React.useState(false);
   // The table is drawn only with every tile face decoded, so no tile shows blank for a moment.
   const tilesReady = useTilesReady();
+  const settle = useSettle();
   // Simulate and Take over open a page of their own (Branch), which runs the human check and asks the server.
   const branching: BranchActions = {
     simulate: (at, belief) => `/r/${shownId}/simulate/${at}/${belief}`,
@@ -92,9 +94,10 @@ export default function Room(props: RoomProps): JSX.Element {
   }, [props.id]);
 
   const home = () => props.navigate('/');
-  // The step stays in the address, on the entry the room already has: a refresh or Back comes back to it.
-  const keepStep = (step: number) => window.history.replaceState(window.history.state, '',
-    `${window.location.pathname}${searchWithStep(window.location.search, step)}${window.location.hash}`);
+  // The step the room stops on stays in the address, on the entry the room already has: a refresh, Back or a copied
+  // link comes back to it.
+  const keepStep = (step: number) => settle.after(() => window.history.replaceState(window.history.state, '',
+    `${window.location.pathname}${searchWithStep(window.location.search, step)}${window.location.hash}`));
   const connected = !offline;
   function body(layout: CanvasLayout): JSX.Element {
     if (models !== null && tilesReady) {

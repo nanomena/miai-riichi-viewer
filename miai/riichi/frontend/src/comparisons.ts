@@ -83,14 +83,32 @@ export function stillAsking(id: string): boolean {
 export function storedComparisons(id: string): ComparisonSet | null {
   const held = cache.get(id);
   if (held !== undefined) return held;
-  const raw = window.localStorage.getItem(KEY_PREFIX + id);
+  const raw = readStored(KEY_PREFIX + id);
   const read = raw === null ? null : JSON.parse(raw) as ComparisonSet;
   cache.set(id, read);
   return read;
 }
 
+// An app's web view may give the page no storage at all (`localStorage` is null) or refuse writes: then nothing was
+// remembered before, and what is asked now lives as long as the page.
+function readStored(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStored(key: string, value: string): void {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Kept in this page's memory only.
+  }
+}
+
 function remember(id: string, set: ComparisonSet): void {
-  window.localStorage.setItem(KEY_PREFIX + id, JSON.stringify(set));
+  writeStored(KEY_PREFIX + id, JSON.stringify(set));
   cache.set(id, set);
   for (const listener of listeners) listener();
 }
