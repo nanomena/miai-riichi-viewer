@@ -58,9 +58,9 @@ export function proofHeader(steps: number, ts: number, nonce: string, note: stri
   return `v1.${steps}.${ts}.${nonce}.${note}.${y.toString(16)}`;
 }
 
-/** A fresh nonce: 16 random bytes in lowercase hex. */
-export function proofNonce(): string {
-  return hex(crypto.getRandomValues(new Uint8Array(16)));
+/** A fresh nonce: 16 bytes from `fill` (the browser's random source, in production) in lowercase hex. */
+export function proofNonce(fill: (bytes: Uint8Array) => Uint8Array): string {
+  return hex(fill(new Uint8Array(16)));
 }
 
 export interface Solving {
@@ -81,7 +81,7 @@ export function solveProof(parameters: ProofParameters, clock: () => number, not
   });
   answer.catch(() => {});
   const ts = Math.round(clock());
-  const nonce = proofNonce();
+  const nonce = proofNonce(bytes => crypto.getRandomValues(bytes));
   const proof = proofInput(parameters.modulus, ts, nonce, note)
     .then(x => {
       worker.postMessage({ x: x.toString(16), modulus: parameters.modulus, steps: parameters.steps });
