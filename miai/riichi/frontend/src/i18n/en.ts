@@ -378,7 +378,7 @@ export const en = {
   previousSeat: 'Left',
   oppositeSeat: 'Across',
   nextSeat: 'Right',
-  selfSeat: 'You',
+  selfSeat: 'Self',
   botSeat: chrome.botSeat,
   // The live table's switches: what the table does for the player by itself.
   autoKita: 'Auto-kita',
