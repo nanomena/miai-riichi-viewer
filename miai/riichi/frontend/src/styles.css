@@ -343,11 +343,12 @@ html.viewer-window:has(body .page) { scrollbar-gutter: auto; }
   box-shadow: var(--shadow-panel); overflow: hidden; display: flex; flex-direction: column; min-width: 0;
 }
 .game-table .game-pane-header { border-radius: 0; }
-/* The brand, the game's length and the review's style each hold a track of the brand's width, so every "·" stands in
-   one place in every language, and a live table's length where a review's is. A longer entry (the editor's) widens
-   its own track. Each auto track holds a separator. */
+/* The brand, the game's length and the review's style each have 94px for their text, so every "·" stands in one place
+   in every language, and a live table's length where a review's is. The connection dot and its gap (chrome.css: 8px,
+   then 6px) stand before the brand's 94px, as each "·" stands before its text's, so the brand's text has as much room
+   as the others'. A longer entry (the editor's) widens its own track. Each auto track holds a separator. */
 .game-table > .game-pane-header .header-left {
-  display: grid; grid-auto-flow: column; grid-template-columns: 108px; grid-auto-columns: auto minmax(108px, max-content);
+  display: grid; grid-auto-flow: column; grid-template-columns: calc(8px + 6px + 94px); grid-auto-columns: auto minmax(94px, max-content);
   column-gap: 6px; align-items: center;
 }
 .game-table > .game-pane-header .header-left > * { justify-self: start; white-space: nowrap; }
