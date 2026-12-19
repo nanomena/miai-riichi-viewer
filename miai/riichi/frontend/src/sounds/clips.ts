@@ -25,21 +25,23 @@ const STORES = ['packs', 'settings', 'tables'];
 
 // An app's web view may give the page no storage (`localStorage` is null) or refuse writes: the level is then the
 // default, and a level set lasts as long as the page.
+let unkept: number | null = null;
+
 export function storedLevel(): number {
-  let kept: string | null;
+  if (unkept !== null) return unkept;
   try {
-    kept = localStorage.getItem(LEVEL_KEY);
+    return readLevel(localStorage.getItem(LEVEL_KEY));
   } catch {
-    kept = null;
+    return readLevel(null);
   }
-  return readLevel(kept);
 }
 
 export function storeLevel(level: number): void {
   try {
     localStorage.setItem(LEVEL_KEY, String(level));
+    unkept = null;
   } catch {
-    // Kept by the settings page's own state only.
+    unkept = level;
   }
 }
 
