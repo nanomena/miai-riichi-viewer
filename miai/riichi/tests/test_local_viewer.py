@@ -384,7 +384,7 @@ def test_viewer_reports_only_its_configured_home_services(local_page):
         for url in ('/', '/play', '/settings'):
             assert 'constructed page' in page.get(url).text
         assert page.get('/api/human-check').json() == dict(
-            site_key = None, majsoul_links = False, tenhou_dispatch = False, health = False)
+            site_key = None, proof_of_work = None, majsoul_links = True, tenhou_dispatch = False, health = False)
 
 
 def test_local_collector_expires_idle_memory_and_retains_recent_seats(local_page, monkeypatch):

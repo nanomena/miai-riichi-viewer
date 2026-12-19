@@ -25,6 +25,7 @@ from fastapi import FastAPI, Request
 from miai.requests.middleware import facts
 from miai.requests.sender import RequestLogSender
 from miai.requests.visitors import client_of, visitor_address
+from miai.riichi.human import CHECKED
 from miai.riichi.backend import Backend
 from miai.riichi.game_book import ROOM_PLAYERS
 from miai.riichi.messages import ReviewRun
@@ -124,12 +125,12 @@ def install_room_routes(page: PageRouter, app: FastAPI, *, tables: TableGateway,
     def stored_review(id: str) -> dict:
         return app.state.reviews.branch_source(id, now = time.time())
 
-    @page.post("/api/rooms", responses = {202: {"model": Receipt}})
+    @page.post("/api/rooms", openapi_extra = CHECKED, responses = {202: {"model": Receipt}})
     async def open_table(body: TableRequest, request: Request) -> OpenedTable:
         """A new table against Miai: the player's seat and the token that holds it."""
 
         check_table_capacity(body, tables)
-        await admission.checked(request.headers.get("x-human-check"), request)
+        await admission.checked(request)
         return await submit_table(body, request, tables,
                                   request_id = facts(request).get("request_id") or request_log.request_id())
 
@@ -195,7 +196,7 @@ def install_room_routes(page: PageRouter, app: FastAPI, *, tables: TableGateway,
         await asyncio.to_thread(tables.store.update_header, code, {"review_id": answer["id"]})
         return answer
 
-    @page.post("/api/reviews/{id}/take-over", responses = {202: {"model": Receipt}})
+    @page.post("/api/reviews/{id}/take-over", openapi_extra = CHECKED, responses = {202: {"model": Receipt}})
     async def take_over_review(id: str, body: BranchRequest, request: Request) -> OpenedTable:
         """A single-hand table from point ``at`` of the review's game."""
 
@@ -203,7 +204,7 @@ def install_room_routes(page: PageRouter, app: FastAPI, *, tables: TableGateway,
             tables.check_capacity()
         except PlayerError as error:
             raise refused(error) from None
-        await admission.checked(request.headers.get("x-human-check"), request)
+        await admission.checked(request)
         try:
             facts(request).setdefault("refs", {})["review"] = id
             payload = await asyncio.to_thread(stored_review, id)

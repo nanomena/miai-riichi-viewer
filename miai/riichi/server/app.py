@@ -23,9 +23,9 @@ from dataclasses import dataclass
 from functools import partial
 import logging
 import time
-from typing import AsyncIterator, Optional
+from typing import AsyncIterator, Awaitable, Callable, Optional
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from miai.requests.sender import RequestLogSender
@@ -35,7 +35,7 @@ from miai.riichi.backend import Backend
 from miai.riichi.branch_deals import draw_deal, system_shuffle
 from miai.riichi.human import HumanCheck
 
-from miai.riichi.analysis_routes import GatewayState, install_analysis, install_capabilities, read_tenhou
+from miai.riichi.analysis_routes import GatewayState, install_analysis, install_capabilities
 from miai.riichi.review_requests import LogOrigins
 from miai.riichi.review_requests import LinkCounters, RequestAdmission
 from miai.riichi.server.review_logs import install_review_logs
@@ -76,6 +76,7 @@ def create_app(
     request_store: RequestStore,
     backend: Backend,
     frontend_dist: Optional[str],
+    read_link: Callable[[Request, str], Awaitable[Response]],
     human: Optional[HumanCheck] = None,
     tables: Optional[TableGateway] = None,
     room_bus: Optional[RoomBus] = None,
@@ -139,15 +140,14 @@ def create_app(
     links = LinkCounters()
     app.state.allowances = allowances
     admission = RequestAdmission(human, links)
-    install_analysis(app, read_link = read_tenhou)
+    install_analysis(app, read_link = read_link)
 
     page = PageRouter()
 
     install_review_logs(app)
 
-    install_capabilities(page, dict(site_key = human.site_key if human is not None else None,
-                                    majsoul_links = backend.majsoul_links, tenhou_dispatch = False,
-                                    health = False))
+    install_capabilities(page, human, majsoul_links = backend.majsoul_links,
+                         tenhou_dispatch = False, health = False)
 
     if tables is not None:
         install_room_routes(page, app, tables = tables, backend = backend,

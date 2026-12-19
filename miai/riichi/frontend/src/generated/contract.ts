@@ -290,6 +290,7 @@ export interface Hello {
 
 export interface HumanCheck {
   site_key: string | null;
+  proof_of_work: ProofOfWork | null;
   majsoul_links: boolean;
   tenhou_dispatch: boolean;
   health: boolean;
@@ -485,6 +486,12 @@ export interface Problems {
   review_limit: number;
   review_refused: Record<string, number>;
   faults: Record<string, number>;
+}
+
+export interface ProofOfWork {
+  modulus: string;
+  steps: number;
+  now: number;
 }
 
 export interface QueryDay {
@@ -869,6 +876,7 @@ export interface Paths {
     query: never;
     body: EditRequest;
     response: ReviewProgress;
+    headers: { "X-Human-Check"?: string; "X-Proof-Of-Work"?: string };
   };
   "GET /api/evaluations/{name}": {
     params: { name: string };
@@ -881,6 +889,7 @@ export interface Paths {
     query: never;
     body: ReportRequest;
     response: Reported;
+    headers: { "X-Human-Check"?: string; "X-Proof-Of-Work"?: string };
   };
   "GET /api/human-check": {
     params: never;
@@ -893,6 +902,7 @@ export interface Paths {
     query: never;
     body: LinkRequest;
     response: ReadLink;
+    headers: { "X-Human-Check"?: string; "X-Proof-Of-Work"?: string };
     accepted: Receipt;
   };
   "POST /api/page-problems": {
@@ -906,6 +916,7 @@ export interface Paths {
     query: never;
     body: ReviewRequest;
     response: ReviewProgress;
+    headers: { "X-Human-Check"?: string; "X-Proof-Of-Work"?: string };
   };
   "GET /api/reviews/{id}": {
     params: { id: string };
@@ -918,12 +929,14 @@ export interface Paths {
     query: never;
     body: BranchRequest;
     response: ReviewProgress;
+    headers: { "X-Human-Check"?: string; "X-Proof-Of-Work"?: string };
   };
   "POST /api/reviews/{id}/take-over": {
     params: { id: string };
     query: never;
     body: BranchRequest;
     response: OpenedTable;
+    headers: { "X-Human-Check"?: string; "X-Proof-Of-Work"?: string };
     accepted: Receipt;
   };
   "POST /api/rooms": {
@@ -931,6 +944,7 @@ export interface Paths {
     query: never;
     body: TableRequest;
     response: OpenedTable;
+    headers: { "X-Human-Check"?: string; "X-Proof-Of-Work"?: string };
     accepted: Receipt;
   };
   "GET /api/rooms/{code}": {
@@ -969,6 +983,7 @@ export interface Paths {
     query: never;
     body: DispatchRequest;
     response: Dispatch;
+    headers: { "X-Human-Check"?: string; "X-Proof-Of-Work"?: string };
   };
   "GET /api/tenhou/dispatches/{id}": {
     params: { id: string };

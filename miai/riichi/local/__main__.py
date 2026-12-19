@@ -35,6 +35,7 @@ from miai.server.file_io import file_lock as lock_descriptor
 from miai.requests.middleware import facts
 from miai.requests.store import RequestStore
 from miai.riichi.local.analysis import DesktopBackend, DesktopHandlers, DesktopPrepare, Engines, install_model_routes
+from miai.riichi.local.links import read_link
 from miai.riichi.local.bot_connection import Connections
 from miai.riichi.broker_game import RIICHI
 from miai.riichi.game_logs import GameLogs, GameSources
@@ -227,11 +228,12 @@ def application(config: dict, sender: LocalSender, frontend: Path) -> Iterator[G
         seats = SeatQueries(database = config['database'], seat_dir = config['seat_dir'],
                             open_handler = action_handler, batch_limit = 64)
         backend = DesktopBackend(jobs, review_stores(config), LocalPools(jobs, client), topology, faults, connect,
-                                 facts, sender.boot, events, seats, GameLogs(config['game_log_dir']), majsoul_links = False,
+                                 facts, sender.boot, events, seats, GameLogs(config['game_log_dir']), majsoul_links = True,
                                  allowances = None, engines = engines)
         tables = TableGateway.from_settings(config, table_bots(config), admission)
         stack.callback(tables.store.close)
         server = create_app(request_log = sender, request_store = RequestStore(config['requests_dir']), backend = backend,
+                            read_link = partial(read_link, origin = config['hosted_origin']),
                             tables = tables, room_bus = rooms, frontend_dist = None)
         install_model_routes(server.app, tables, engines)
         server.app.mount('/media/riichi', StaticFiles(directory = frontend / 'media' / 'riichi'))

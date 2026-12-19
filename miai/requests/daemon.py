@@ -550,7 +550,7 @@ class RequestLogDaemon:
         else:
             fields = ("method", "path", "status", "responded", "address", "client", "ua", "via_nginx", "handler_s", "fault", "refused",
                       "refs.review", "refs.room", "refs.job", "refs.player", "refs.site",
-                      "human_check.result", "human_check.zone", "human_check.offset")
+                      "human_check.result", "human_check.kind", "human_check.zone", "human_check.offset")
         record = project(header, common + fields)
         if kind != "app":
             return record

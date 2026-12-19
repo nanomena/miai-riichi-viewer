@@ -30,6 +30,7 @@ from fastapi import HTTPException, Request
 
 from riichi_runtime.game.table_rules import tenhou_table
 
+from miai.riichi.human import HEADERS
 from miai.riichi.modes import bot_for
 from miai.riichi.frames import ReviewFrame
 from miai.requests.middleware import facts
@@ -215,19 +216,26 @@ class RequestAdmission:
     def __init__(self, human: HumanCheck | None, links: LinkCounters) -> None:
         self.human, self.links = human, links
 
-    async def checked(self, token: str | None, request: Request) -> str | None:
-        noted = facts(request)
-        noted['human_check'] = dict(result = 'not_asked', zone = None, offset = None)
+    async def checked(self, request: Request) -> str | None:
+        check = dict(result = "not_asked", kind = None, zone = None, offset = None)
+        facts(request)["human_check"] = check
         if self.human is None:
             return None
-        noted['human_check']['result'] = 'failed' if token else 'absent'
-        remoteip = (request.headers.get("x-visitor") or "").strip() or None
+        tokens = [(kind, value) for kind, name in HEADERS.items() for value in request.headers.getlist(name)]
+        check["result"] = "failed" if tokens else "absent"
         try:
-            cdata = await asyncio.to_thread(self.human.verify, token, remoteip = remoteip)
+            if len(tokens) != 1:
+                raise PlayerError("human_check_failed", "Provide exactly one human check.")
+            kind, token = tokens[0]
+            check["kind"] = kind
+            if not token:
+                raise PlayerError("human_check_failed", "The request carries an empty human check.")
+            remoteip = (request.headers.get("x-visitor") or "").strip() or None
+            cdata = await asyncio.to_thread(self.human.verify, kind, token, remoteip = remoteip)
         except PlayerError as error:
             self.links.human_check_failed += 1
             raise refused(error) from None
         zone, offset = read_zone(cdata)
-        noted['human_check'].update(result = 'passed', zone = zone, offset = offset)
+        check.update(result = 'passed', zone = zone, offset = offset)
         return cdata
 

@@ -15,6 +15,7 @@
 # All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 # Reserved.
 [riichi]
+hosted_origin = "https://riichi.miai.moe"
 bot_backend = "mikiri"
 seat_dir_mb = 2048
 cache_seats = 50
