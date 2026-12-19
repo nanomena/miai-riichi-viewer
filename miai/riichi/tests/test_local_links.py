@@ -22,20 +22,25 @@ from http.client import HTTPMessage
 import io
 from itertools import count
 import json
+from types import SimpleNamespace
 import urllib.error
 
 import pytest
+from starlette.applications import Starlette
 from starlette.requests import Request
 
+from miai.riichi.action_examples import sanma_record
+from miai.riichi.game_logs import GameLogs
 from miai.riichi.local import links
 from miai.riichi.local.packages import settings
+from miai.riichi.review_requests import game_id
 from miai.server.errors import PlayerError
 from miai.server.proof import proof_input
 
 LINK = "https://game.maj-soul.com/1/?paipu=261219-12345678-1234-1234-1234-123456789abc"
 NONCE = "01" * 16
 PARAMS = dict(modulus = "2c95", steps = 1100, now = 1797706200000)
-ANSWER = dict(log = dict(name = list("ABCD")), seat = 2)
+ANSWER = dict(log = sanma_record(), seat = 2)
 PENDING = (202, dict(receipt = "private"))
 HANDOVER = (503, b"Switching", {"x-miai-retry": "handover", "retry-after": "2"})
 
@@ -55,7 +60,14 @@ def delays(monkeypatch):
 
 
 @pytest.fixture
-def hosted(tmp_path, monkeypatch, delays):
+def logs(tmp_path):
+    return GameLogs(tmp_path / "games")
+
+
+@pytest.fixture
+def hosted(tmp_path, monkeypatch, delays, logs):
+    app = Starlette()
+    app.state.gateway = SimpleNamespace(logs = logs)
     origin = settings(tmp_path, tmp_path, "2612")["hosted_origin"]
     assert origin == "https://riichi.miai.moe"
     replies = [(200, dict(proof_of_work = PARAMS))]
@@ -83,20 +95,22 @@ def hosted(tmp_path, monkeypatch, delays):
     monkeypatch.setattr(links.secrets, "token_hex", lambda n: bytes([next(nonces)]).hex() * n)
 
     def read(text):
-        request = Request({"type": "http"})
+        request = Request({"type": "http", "app": app})
         return asyncio.run(links.read_link(request, text, origin = origin))
 
     return read, replies, sent
 
 
 @pytest.mark.parametrize("pending", [False, True])
-def test_read_game(hosted, pending):
+def test_read_game(hosted, pending, logs):
     read, replies, sent = hosted
     if pending:
         replies.extend([PENDING] * 2)
     replies.append((200, ANSWER))
     result = read(LINK)
     assert result.status_code == 200 and json.loads(result.body) == ANSWER
+    saved = logs.directory / f'{game_id(ANSWER["log"])}.json'
+    assert json.loads(saved.read_bytes()) == ANSWER["log"]
     assert [(r.get_method(), r.selector) for r in sent[:2]] == [
         ("GET", "/api/human-check"), ("POST", "/api/logs")]
     assert json.loads(sent[1].data) == dict(link = LINK)
@@ -111,7 +125,7 @@ def test_read_game(hosted, pending):
 
 
 @pytest.mark.parametrize("status,code", [(429, "link_limit"), (403, "human_check_failed"), (503, "log_fetch_busy")])
-def test_preserve_refusals(hosted, status, code):
+def test_preserve_refusals(hosted, status, code, logs):
     read, replies, sent = hosted
     body = dict(detail = dict(code = code, message = "Refused", params = {}))
     if status == 503:
@@ -119,6 +133,19 @@ def test_preserve_refusals(hosted, status, code):
     replies.append((status, body, {"x-miai-protocol": "current"}))
     result = read(LINK)
     assert result.status_code == status and json.loads(result.body) == body
+    assert not list(logs.directory.iterdir())
+
+
+def test_library_write_failure_propagates(hosted, logs, monkeypatch):
+    read, replies, sent = hosted
+    replies.append((200, ANSWER))
+
+    def full(log):
+        raise OSError("library full")
+
+    monkeypatch.setattr(logs, "put", full)
+    with pytest.raises(OSError, match = "library full"):
+        read(LINK)
 
 
 def test_post_handover_uses_a_fresh_proof(hosted, delays):

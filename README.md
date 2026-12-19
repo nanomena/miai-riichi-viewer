@@ -16,7 +16,7 @@ You can paste a game log and select a seat as soon as the desktop window opens. 
 
 The desktop app reads Tenhou links directly. For a Mahjong Soul link, it sends the link to
 [riichi.miai.moe](https://riichi.miai.moe/) and uses the same daily allowance as the website.
-You can also paste a game log or import a local file offline.
+Games read from either site are saved in your **Game library**. You can also paste a game log or import a local file offline.
 
 ## Import local game logs
 

@@ -123,6 +123,8 @@ async def read_link(request: Request, text: str, *, origin: str) -> Response:
             await sleep(.1)
             poll = urllib.request.Request(origin + "/api/commands", headers = {RECEIPT: body["receipt"]})
             status, body = await request_json(poll, proof = None)
-        return JSONResponse(body, status_code = status)
     except (OSError, HTTPException, ValueError, KeyError, TypeError):
         raise PlayerError("log_fetch_failed", "The Mahjong Soul game could not be read. Try again.") from None
+    if status == 200:
+        await to_thread(request.app.state.gateway.logs.put, body["log"])
+    return JSONResponse(body, status_code = status)
