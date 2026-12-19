@@ -22,6 +22,14 @@ import urllib.parse
 import urllib.request
 
 
+MAJSOUL_HOSTS = ("game.maj-soul.com", "game.maj-soul.net", "game.mahjongsoul.com", "mahjongsoul.game.yo-star.com")
+
+
+def majsoul_url(text: str) -> urllib.parse.SplitResult | None:
+    url = urllib.parse.urlsplit(text.strip())
+    return url if url.scheme in ("http", "https") and url.hostname in MAJSOUL_HOSTS else None
+
+
 class _RelayHandler(urllib.request.ProxyHandler):
     def proxy_open(self, request: urllib.request.Request, proxy: str, scheme: str) -> None:
         # ProxyHandler's default calls proxy_bypass even for an explicit mapping.

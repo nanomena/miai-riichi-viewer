@@ -25,7 +25,7 @@ from typing import Any
 GAME_SERVICES = ("riichi", "doudizhu", "guandan", "bridge")
 SERVICES = (*GAME_SERVICES, 'broker')
 HEADERS = frozenset({"user-agent", "x-request-id", "x-visitor", "content-type", "content-length"})
-SECRET_HEADERS = ("x-human-check", "x-miai-local", "cookie", "authorization")
+SECRET_HEADERS = ("x-human-check", "x-proof-of-work", "x-miai-local", "cookie", "authorization")
 DURATION_EDGES_MS = (50, 100, 250, 500, 1000, 2000, 4000, 8000, 15000, 30000, 60000, 120000, 300000)
 OUR_REFUSALS = frozenset({"review_queue_full", "tables_full"})
 JOB_EVENTS = frozenset({"queued", "started", "finished", "transferred", "failed", "expired", "watchdog", "worker_crash", "redelivered"})

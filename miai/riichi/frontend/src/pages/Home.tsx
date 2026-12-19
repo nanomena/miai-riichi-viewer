@@ -171,7 +171,7 @@ export default function Home(props: HomeProps): JSX.Element {
     : kind === 'majsoul' && majsoulDisabled ? t.majsoulLogOnly : null;
   const unread = kind === 'neither' && text.trim() !== '' && (left || !stillTyped(text))
     ? (text.trim().startsWith('{') ? t.notALog : t.notALink)
-    : !hosted && kind === 'majsoul' ? t.majsoulLogOnly : null;
+    : !hosted && kind === 'majsoul' && majsoulDisabled ? t.majsoulLogOnly : null;
   const logSeats = log === null ? players : logPlayers(log);
   function catalog(count: Players): ModelRow[] {
     if (!desktop) return standardRows(count);
@@ -232,7 +232,7 @@ export default function Home(props: HomeProps): JSX.Element {
     if (fromPaste) {
       const source = pastedKind(value);
       if (source === 'review') void onOpenReview(value);
-      if (busy !== 'review' && (source === 'link' || (hosted && source === 'majsoul'))) void onReadLink(value);
+      if (busy !== 'review' && (source === 'link' || source === 'majsoul')) void onReadLink(value);
     }
   }
 

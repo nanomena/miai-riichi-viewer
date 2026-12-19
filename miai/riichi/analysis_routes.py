@@ -33,6 +33,7 @@ from starlette.responses import JSONResponse
 from miai.riichi.broker_reviews import AddressAdmission, BrokerReviews, NormalQueueBusy
 from miai.riichi.edit_requests import checked_stream, edit_id
 from miai.riichi.frames import ReviewFrame
+from miai.riichi.human import CHECKED, HumanCheck as Verifier
 from miai.riichi.game_logs import GameLogs, round_links
 from miai.server.broker.commands import Commands, Receipt
 from miai.riichi.limits import Allowances, Service
@@ -58,7 +59,7 @@ INTERACTIVE = 'riichi.prepare.interactive.v5'
 
 
 def review_client(user_agent: str | None, *, human_checked: bool, cdata: str | None) -> str:
-    """``browser`` only for a browser User-Agent that carried the page's Turnstile time-zone note when checked."""
+    """``browser`` only for a browser User-Agent that carried the page's time-zone note when checked."""
 
     if client_of(user_agent) == SCRIPT:
         return SCRIPT
@@ -96,7 +97,7 @@ async def checked(request: Request, body: ReviewRequest | EditRequest) -> str:
     """Record the input and identify the client at the HTTP admission boundary."""
     request.state.broker_input = body.model_dump()
     access = request.app.state.gateway.admission
-    cdata = await access.checked(request.headers.get("x-human-check"), request)
+    cdata = await access.checked(request)
     return review_client(request.headers.get("user-agent"), human_checked = access.human is not None, cdata = cdata)
 
 
@@ -168,11 +169,14 @@ async def read_tenhou(request: Request, text: str) -> Response:
     return await state.commands.accept(state.client, FETCH, message)
 
 
-def install_capabilities(page: PageRouter, features: HumanCheck) -> None:
+def install_capabilities(page: PageRouter, human: Verifier | None, *, majsoul_links: bool,
+                         tenhou_dispatch: bool, health: bool) -> None:
     @page.get("/api/human-check")
     async def human_check() -> HumanCheck:
         """Tell the page which services it can use before it sends requests."""
-        return features
+        proof = None if human is None else dict(modulus = human.modulus, steps = human.steps, now = time.time_ns() // 1_000_000)
+        return dict(site_key = human.site_key if human is not None else None, proof_of_work = proof,
+                    majsoul_links = majsoul_links, tenhou_dispatch = tenhou_dispatch, health = health)
 
 
 def install_analysis(app: FastAPI, *, read_link: Callable[[Request, str], Awaitable[Response]]) -> None:
@@ -196,17 +200,17 @@ def install_analysis(app: FastAPI, *, read_link: Callable[[Request, str], Awaita
         answer = await asyncio.to_thread(lambda: to_json(state.reviews.status(id, now = state.clock())))
         return Response(answer, media_type = "application/json")
 
-    @page.post("/api/reviews")
+    @page.post("/api/reviews", openapi_extra = CHECKED)
     async def review(body: ReviewRequest, request: Request) -> ReviewProgress:
         return await submit_review(body, request, request.app.state.gateway.reviews.analysis_model,
                                    client = await checked(request, body))
 
-    @page.post("/api/reviews/{id}/simulate")
+    @page.post("/api/reviews/{id}/simulate", openapi_extra = CHECKED)
     async def simulate(id: str, body: BranchRequest, request: Request) -> ReviewProgress:
         state = request.app.state.gateway
         request.state.broker_input = dict(id = id, **body.model_dump())
         access, links = state.admission, state.admission.links
-        cdata = await access.checked(request.headers.get("x-human-check"), request)
+        cdata = await access.checked(request)
         client = review_client(request.headers.get("user-agent"), human_checked = access.human is not None, cdata = cdata)
         try:
             payload = await asyncio.to_thread(state.reviews.branch_source, id, now = state.clock())
@@ -233,7 +237,7 @@ def install_analysis(app: FastAPI, *, read_link: Callable[[Request, str], Awaita
             links.queue_full += 1
             raise PlayerError("review_queue_full", f"{error.limit} reviews are waiting.") from None
 
-    @page.post("/api/edits/review")
+    @page.post("/api/edits/review", openapi_extra = CHECKED)
     async def edit_review(body: EditRequest, request: Request) -> ReviewProgress:
         return await submit_edit_review(body, request, request.app.state.gateway.reviews.analysis_model,
                                         client = await checked(request, body))
@@ -249,11 +253,11 @@ def install_analysis(app: FastAPI, *, read_link: Callable[[Request, str], Awaita
         noted.setdefault("refs", {}).update(job = message.message_id)
         return await state.commands.accept(state.client, INTERACTIVE, message)
 
-    @page.post("/api/logs", response_model = ReadLink, responses = {202: {"model": Receipt}})
+    @page.post("/api/logs", openapi_extra = CHECKED, response_model = ReadLink, responses = {202: {"model": Receipt}})
     async def logs(body: LinkRequest, request: Request) -> Response:
         state = request.app.state.gateway
         access, counters = state.admission, state.admission.links
-        await access.checked(request.headers.get("x-human-check"), request)
+        await access.checked(request)
         text = link_in(body.link)
         try:
             return await read_link(request, text)

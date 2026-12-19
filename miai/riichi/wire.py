@@ -376,10 +376,18 @@ class DispatchRequest(BaseModel):
 
 
 @with_config(FORBID)
+class ProofOfWork(TypedDict):
+    modulus: str
+    steps: int
+    now: int
+
+
+@with_config(FORBID)
 class HumanCheck(TypedDict):
     """The site's Turnstile key and the services available to the page."""
 
     site_key: str | None
+    proof_of_work: ProofOfWork | None
     majsoul_links: bool
     tenhou_dispatch: bool
     health: bool

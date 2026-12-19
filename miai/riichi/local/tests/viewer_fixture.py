@@ -71,7 +71,7 @@ async def home():
 
 @app.get('/api/human-check')
 async def services() -> dict:
-    return dict(site_key = None, majsoul_links = False, tenhou_dispatch = False, health = False)
+    return dict(site_key = None, proof_of_work = None, majsoul_links = True, tenhou_dispatch = False, health = False)
 
 
 @app.post('/probe')

@@ -212,7 +212,7 @@ def install_model_routes(app: FastAPI, tables: TableGateway, engines: Engines) -
     async def open_room(body: SelectedRoom, request: Request) -> OpenedTable:
         table = body.request
         check_table_capacity(table, tables)
-        await request.app.state.gateway.admission.checked(request.headers.get('x-human-check'), request)
+        await request.app.state.gateway.admission.checked(request)
         players = ROOM_PLAYERS[table.mode]
         request_id = facts(request).get('request_id') or engines.new_id()
 

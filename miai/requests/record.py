@@ -199,7 +199,7 @@ def build_app_record(*, service: str, entry: Route, path: str, headers: dict[str
                   address = visitor_address(headers.get("x-visitor")),
                   ua = ua, client = client_of(ua), via_nginx = via_nginx, responded = status is not None,
                   handler_s = round(handler_s, 6),
-                  args_kept = args_kept, human_check = dict(result = "not_asked", zone = None, offset = None))
+                  args_kept = args_kept, human_check = dict(result = "not_asked", kind = None, zone = None, offset = None))
     for key in ("fault", "refused"):
         if key in facts:
             record[key] = facts[key]
@@ -209,7 +209,7 @@ def build_app_record(*, service: str, entry: Route, path: str, headers: dict[str
         record["refs"] = {key: refs[key] for key in ("review", "room", "job", "player", "site") if key in refs}
     check = facts.get("human_check")
     if isinstance(check, dict):
-        for key in ("result", "zone", "offset"):
+        for key in ("result", "kind", "zone", "offset"):
             if key in check:
                 record["human_check"][key] = check[key]
     return record

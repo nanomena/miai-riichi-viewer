@@ -35,8 +35,8 @@ from riichi_runtime.native_files import MIKIRI
 def settings(data: Path, model_dir: Path, version: str) -> dict:
     with (ROOT / 'miai/deploy.toml').open('rb') as stream:
         source = tomllib.load(stream)['riichi']
-    # No host paths, broker credentials, remote accounts, relay or Turnstile.
-    shared = ('bot_backend', 'seat_dir_mb', 'cache_seats',
+    # Only the public link service origin, no host paths, credentials, accounts or relay.
+    shared = ('hosted_origin', 'bot_backend', 'seat_dir_mb', 'cache_seats',
               'internal_reserve_seats', 'review_keep_days', 'idle_ttl_seconds', 'table_min_available_mb')
     models = source["mikiri_models"]
     bots = source["mikiri_bots"]
