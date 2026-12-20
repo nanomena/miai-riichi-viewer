@@ -24,11 +24,11 @@ from fastapi import FastAPI, Request
 
 from miai.requests.middleware import facts
 from miai.requests.sender import RequestLogSender
-from miai.requests.visitors import client_of, visitor_address
+from miai.riichi.admission import Admission, Ask, Asker
 from miai.riichi.backend import Backend
 from miai.riichi.game_book import ROOM_PLAYERS
 from miai.riichi.messages import ReviewRun
-from miai.riichi.review_requests import RequestAdmission, TABLE, check_point, refused
+from miai.riichi.review_requests import TABLE, check_point, game_id, refused
 from miai.riichi.table_commands import TableGateway
 from miai.riichi.wire import (
     BranchRequest, KeptLog, LeftTable, OpenedTable, PageMessage, ReviewProgress, RoomInfo, SeatRequest,
@@ -36,7 +36,6 @@ from miai.riichi.wire import (
 )
 from miai.server.broker.commands import Receipt
 from miai.server.broker.limits import QueueFull
-from miai.server.broker.messages import MessagePriority
 from miai.server.errors import PlayerError, refusal_http_error, service_unavailable_response
 from miai.server.protocol import PageRouter
 
@@ -95,7 +94,8 @@ def check_table_capacity(body: TableRequest, tables: TableGateway) -> None:
         raise refused(error) from None
 
 
-async def submit_table(body: TableRequest, request: Request, tables: TableGateway, *, request_id: str) -> OpenedTable:
+async def submit_table(body: TableRequest, request: Request, tables: TableGateway, admission: Admission, *,
+                       request_id: str) -> OpenedTable:
     """Publish through the same command and receipt path for both clients."""
     try:
         if body.single and body.east:
@@ -103,11 +103,11 @@ async def submit_table(body: TableRequest, request: Request, tables: TableGatewa
         length = "single" if body.single else "east" if body.east else "south"
         opened = await tables.open(
             mode = body.mode,
-            address = visitor_address(request.headers.get("x-visitor")),
+            address = admission.address(request),
             length = length,
             style = body.style,
             display_name = body.display_name,
-            client = client_of(request.headers.get("user-agent")),
+            client = admission.client(request.headers),
             request_id = request_id,
         )
     except QueueFull:
@@ -120,7 +120,9 @@ async def submit_table(body: TableRequest, request: Request, tables: TableGatewa
 
 
 def install_room_routes(page: PageRouter, app: FastAPI, *, tables: TableGateway, backend: Backend,
-                        request_log: RequestLogSender, admission: RequestAdmission) -> None:
+                        request_log: RequestLogSender) -> None:
+    admission = backend.admission
+
     def stored_review(id: str) -> dict:
         return app.state.reviews.branch_source(id, now = time.time())
 
@@ -129,8 +131,8 @@ def install_room_routes(page: PageRouter, app: FastAPI, *, tables: TableGateway,
         """A new table against Miai: the player's seat and the token that holds it."""
 
         check_table_capacity(body, tables)
-        await admission.checked(request.headers.get("x-human-check"), request)
-        return await submit_table(body, request, tables,
+        await admission.check(request)
+        return await submit_table(body, request, tables, admission,
                                   request_id = facts(request).get("request_id") or request_log.request_id())
 
     @page.post("/api/rooms/{code}/leave", responses = {202: {"model": Receipt}})
@@ -174,7 +176,7 @@ def install_room_routes(page: PageRouter, app: FastAPI, *, tables: TableGateway,
                 seat = info["seat"],
                 mode = info["mode"],
                 source = TABLE,
-                client = client_of(request.headers.get("user-agent")),
+                client = admission.client(request.headers),
                 miai_seats = info["miai_seats"],
             )
             noted = backend.request_facts(request)
@@ -182,7 +184,7 @@ def install_room_routes(page: PageRouter, app: FastAPI, *, tables: TableGateway,
                 asked,
                 "riichi.prepared.v4",
                 await asyncio.to_thread(producer.table_model, asked, descriptor, room.header),
-                priority = MessagePriority.HIGH,
+                asker = Asker(admission.address(request), game_id(info["log"]), Ask.TABLE, noted),
                 request_id = noted["request_id"],
                 now = time.time(),
                 pace = descriptor["queues"]["riichi.prepared.v4"]["pace"],
@@ -203,14 +205,14 @@ def install_room_routes(page: PageRouter, app: FastAPI, *, tables: TableGateway,
             tables.check_capacity()
         except PlayerError as error:
             raise refused(error) from None
-        await admission.checked(request.headers.get("x-human-check"), request)
+        await admission.check(request)
         try:
             facts(request).setdefault("refs", {})["review"] = id
             payload = await asyncio.to_thread(stored_review, id)
             tables.seats.check("table", len(payload["names"]) - 1, tables = tables.promised_seats())
             check_point(payload["events"], body.at)
             opened = await tables.from_review(
-                address = visitor_address(request.headers.get("x-visitor")),
+                address = admission.address(request),
                 events = payload["events"],
                 at = body.at,
                 belief = body.belief,
@@ -219,7 +221,7 @@ def install_room_routes(page: PageRouter, app: FastAPI, *, tables: TableGateway,
                 names = payload["names"],
                 source_length = "east" if payload["east"] else "south",
                 review = id,
-                client = client_of(request.headers.get("user-agent")),
+                client = admission.client(request.headers),
                 request_id = facts(request).get("request_id") or request_log.request_id(),
             )
         except QueueFull:

@@ -26,7 +26,7 @@ import { ReviewProgress } from '../review/ReviewProgress';
 import { RoomShell, RoomView } from '../review/RoomView';
 import type { BranchActions } from '../review/RoomView';
 import { useTilesReady } from '../board/Tile';
-import { useHumanCheck } from '../humanCheck';
+import { useRequestCheck } from '../requestCheck';
 import { useModelReviews } from '../review/models';
 import { useSettle } from '../settle';
 import type { MainReview } from '../review/models';
@@ -50,15 +50,15 @@ export default function Room(props: RoomProps): JSX.Element {
   // comparison even while the main review waits or has failed, and Simulate, Take over and Edit start from the one shown.
   const main: MainReview = status?.status === 'done' ? { state: 'ready', review: status.review, external: status.reviewer === 'external' }
     : status?.status === 'failed' || error !== null ? { state: 'failed' } : { state: 'pending', progress: status };
-  const human = useHumanCheck();
-  const models = useModelReviews(props.id, main, { headers: human.headers, edit: null });
+  const check = useRequestCheck();
+  const models = useModelReviews(props.id, main, { headers: check.headers, edit: null });
   const shownId = models?.current.id ?? props.id;
   const shown = models?.current.review ?? null;
   const [offline, setOffline] = React.useState(false);
   // The table is drawn only with every tile face decoded, so no tile shows blank for a moment.
   const tilesReady = useTilesReady();
   const settle = useSettle();
-  // Simulate and Take over open a page of their own (Branch), which runs the human check and asks the server.
+  // Simulate and Take over open a page of their own (Branch), which runs the host's check and asks the server.
   const branching: BranchActions = {
     simulate: (at, belief) => `/r/${shownId}/simulate/${at}/${belief}`,
     takeOver: (at, belief) => `/r/${shownId}/take-over/${at}/${belief}`,
@@ -118,7 +118,7 @@ export default function Room(props: RoomProps): JSX.Element {
       return <RoomShell onHome={home} connected={connected} message={t.loading} />;
     }
   }
-  return <><CanvasFrame portrait={REVIEW_PORTRAIT}>{body}</CanvasFrame><div className="review-check">{human.slot}</div></>;
+  return <><CanvasFrame portrait={REVIEW_PORTRAIT}>{body}</CanvasFrame><div className="review-check">{check.slot}</div></>;
 }
 
 function BackHome(props: { label: string; onHome: () => void }): JSX.Element {

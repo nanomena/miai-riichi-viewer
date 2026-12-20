@@ -18,7 +18,7 @@ import React from 'react';
 import { CanvasFrame, useErrorText, useStrings } from '@miai/ui';
 import { simulateReview, takeOverReview, unreachable } from '../api';
 import type { Belief } from '../review/review';
-import { useHumanCheck } from '../humanCheck';
+import { useRequestCheck } from '../requestCheck';
 import { leaveTables, liveSessions } from './LiveRoom';
 import { strings } from '../i18n';
 import { REVIEW_PORTRAIT } from '../review/roomLayout';
@@ -37,25 +37,25 @@ interface BranchProps {
 }
 
 /** The page a review's Simulate or Take over opens in its new tab, at an address of its own from the first moment: it
- *  runs the human check (its box opens under the message), asks the server for the branch, and replaces itself with
+ *  runs the host's check (its box opens under the message), asks the server for the branch, and replaces itself with
  *  the simulation's review or the table, so Back never comes here. A refusal stays on this page. */
 export default function Branch(props: BranchProps): JSX.Element {
   const t = useStrings(strings);
   const errorText = useErrorText();
-  const human = useHumanCheck();
+  const check = useRequestCheck();
   const [error, setError] = React.useState<unknown>(null);
   const { review, kind, at, belief } = props;
 
   React.useEffect(() => {
-    if (!human.ready) return;
+    if (!check.ready) return;
     const request = new AbortController();
     void (async () => {
       try {
         if (kind === 'simulate') {
-          window.location.replace(`/r/${(await simulateReview(review, at, belief, human.headers, request.signal)).id}`);
+          window.location.replace(`/r/${(await simulateReview(review, at, belief, check.headers, request.signal)).id}`);
         } else {
           await leaveTables();
-          const room = await takeOverReview(review, at, belief, human.headers, request.signal);
+          const room = await takeOverReview(review, at, belief, check.headers, request.signal);
           // The seat's key is kept where the table's page reads it, this origin's storage, before going there.
           liveSessions.persist(room.room_id, { seat: String(room.your_seat), token: room.your_token });
           window.location.replace(`/p/${room.room_id}`);
@@ -65,7 +65,7 @@ export default function Branch(props: BranchProps): JSX.Element {
       }
     })();
     return () => request.abort();
-  }, [human.ready, human.headers, review, kind, at, belief]);
+  }, [check.ready, check.headers, review, kind, at, belief]);
 
   const home = () => props.navigate('/');
   const waiting = kind === 'simulate' ? t.sending : t.starting;
@@ -73,7 +73,7 @@ export default function Branch(props: BranchProps): JSX.Element {
     <CanvasFrame portrait={REVIEW_PORTRAIT}>
       <RoomShell onHome={home} connected={error === null || !unreachable(error)} message={error === null ? waiting : errorText(error)}
         detail={error === null
-          ? <div className="branch-check">{human.slot}</div>
+          ? <div className="branch-check">{check.slot}</div>
           : <button type="button" className="action-btn" onClick={home}>{t.backHome}</button>} />
     </CanvasFrame>
   );

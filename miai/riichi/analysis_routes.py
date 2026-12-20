@@ -30,43 +30,29 @@ from fastapi import FastAPI, Request, Response
 from pydantic_core import to_json
 from starlette.responses import JSONResponse
 
-from miai.riichi.broker_reviews import AddressAdmission, BrokerReviews, NormalQueueBusy
+from miai.riichi.admission import Admission, Ask, Asker
+from miai.riichi.broker_reviews import BrokerReviews
 from miai.riichi.edit_requests import checked_stream, edit_id
 from miai.riichi.frames import ReviewFrame
 from miai.riichi.game_logs import GameLogs, round_links
 from miai.server.broker.commands import Commands, Receipt
-from miai.riichi.limits import Allowances, Service
-from miai.riichi.review_requests import LogOrigins, RequestAdmission, TENHOU, game_id, link_in, refused, review_id, simulation_id
+from miai.riichi.review_requests import LinkCounters, LogOrigins, TENHOU, game_id, link_in, refused, review_id, simulation_id
 from miai.riichi.wire import (BranchRequest, CheckedEdit, EditCheck, EditRequest, HumanCheck, LinkRequest, ReadLink, ReviewProgress,
                               ReviewRequest, ReviewStatus)
 from miai.riichi.tenhou import parse_link
-from miai.requests.record import read_zone
 from miai.server.broker.client import BrokerClient, BrokerUnavailable
 from miai.server.broker.limits import QueueFull
 from miai.server.broker.liveness import pool_descriptor
 from miai.riichi.messages import (SIMULATION_QUEUE, EditOrigin, EditReview, Kind, LogsFetch,
                                   PrepareCheck, ReviewRun, SimulationParameters, SimulationRun)
-from miai.server.broker.messages import Message, MessagePriority
+from miai.server.broker.messages import Message
 from miai.server.errors import PlayerError, service_unavailable_response
 from miai.server.protocol import PageRouter
 from miai.server.faults import Faults
-from miai.requests.visitors import BROWSER, SCRIPT, client_of, visitor_address
 
 MAIN, FETCH = "riichi.prepared.v4", "riichi.fetch.v2"
 EDIT = "riichi.prepared.edit.v4"
 INTERACTIVE = 'riichi.prepare.interactive.v5'
-
-
-def review_client(user_agent: str | None, *, human_checked: bool, cdata: str | None) -> str:
-    """``browser`` only for a browser User-Agent that carried the page's Turnstile time-zone note when checked."""
-
-    if client_of(user_agent) == SCRIPT:
-        return SCRIPT
-    if human_checked:
-        zone, offset = read_zone(cdata)
-        if zone is None or zone == "?" or offset is None:
-            return SCRIPT
-    return BROWSER
 
 
 @dataclass
@@ -74,8 +60,8 @@ class GatewayState:
     reviews: BrokerReviews
     commands: Commands
     client: BrokerClient
-    admission: RequestAdmission
-    allowances: Allowances | None
+    admission: Admission
+    counters: LinkCounters
     origins: LogOrigins
     logs: GameLogs
     faults: Faults
@@ -83,21 +69,17 @@ class GatewayState:
     branch_deal: Callable[[list[dict], int, str], dict[str, list[int]]]
     clock: Callable[[], float] = time.time
 
-    def priority(self, address: str, game: str, service: Service, noted: dict) -> MessagePriority | AddressAdmission:
-        if self.allowances is None:
-            return MessagePriority.HIGH if service is Service.REVIEW else MessagePriority.NORMAL
-        return AddressAdmission(self.allowances, address, game, service, noted)
+    def asker(self, request: Request, game: str, ask: Ask) -> Asker:
+        return Asker(self.admission.address(request), game, ask, self.request_facts(request))
 
 
 AnalysisModel = Callable[[ReviewRun | EditReview, dict], str | None]
 
 
 async def checked(request: Request, body: ReviewRequest | EditRequest) -> str:
-    """Record the input and identify the client at the HTTP admission boundary."""
+    """Record the input and pass the host's check at the HTTP admission boundary: the client label."""
     request.state.broker_input = body.model_dump()
-    access = request.app.state.gateway.admission
-    cdata = await access.checked(request.headers.get("x-human-check"), request)
-    return review_client(request.headers.get("user-agent"), human_checked = access.human is not None, cdata = cdata)
+    return await request.app.state.gateway.admission.check(request)
 
 
 async def submit_review(body: ReviewRequest, request: Request, model_for: AnalysisModel, *, client: str) -> ReviewProgress:
@@ -105,19 +87,15 @@ async def submit_review(body: ReviewRequest, request: Request, model_for: Analys
     try:
         descriptor = await asyncio.to_thread(state.reviews.descriptor, "review", MAIN)
         noted = state.request_facts(request)
-        address = visitor_address(request.headers.get("x-visitor"))
         asked = ReviewRun(log = body.log, seat = body.seat, mode = body.mode, client = client,
                           source = await asyncio.to_thread(state.origins.of, body.log), miai_seats = [])
         model = await asyncio.to_thread(model_for, asked, descriptor)
         id = review_id(body.log, body.seat, body.mode, model)
         noted.setdefault("refs", {}).update(review = id, job = id)
-        return await state.reviews.review(asked, MAIN, model, priority = state.priority(address, game_id(body.log), Service.REVIEW, noted),
+        return await state.reviews.review(asked, MAIN, model, asker = state.asker(request, game_id(body.log), Ask.REVIEW),
             request_id = noted["request_id"], now = state.clock(), pace = descriptor["queues"][MAIN]["pace"])
-    except NormalQueueBusy:
-        state.request_facts(request)["refused"] = "normal_throttle"
-        raise PlayerError("review_queue_full", "Reviews are busy. Try again later.") from None
     except QueueFull as error:
-        state.admission.links.queue_full += 1
+        state.counters.queue_full += 1
         raise PlayerError("review_queue_full", f"{error.limit} reviews are waiting.") from None
 
 
@@ -134,7 +112,6 @@ async def submit_edit_review(body: EditRequest, request: Request, model_for: Ana
                                                                   now = state.clock()))["miai_seats"]
     descriptor = await asyncio.to_thread(state.reviews.descriptor, "edit", EDIT)
     belief = descriptor["queues"][EDIT]["history_belief"]
-    address = visitor_address(request.headers.get("x-visitor"))
     asked = EditReview(events = events, seat = body.seat, east = body.east, names = body.names, mode = body.mode,
         results = body.results, edited = EditOrigin(review = body.source, focus = body.focus, edited = []),
         client = client, miai_seats = seats)
@@ -142,12 +119,10 @@ async def submit_edit_review(body: EditRequest, request: Request, model_for: Ana
     id = edit_id(events, body.names, body.seat, body.east, body.mode, model, history_belief = belief)
     noted.setdefault("refs", {}).update(review = id, job = id)
     try:
-        return await state.reviews.edit(asked, model, history_belief = belief,
-                                       priority = state.priority(address, id, Service.EDIT, noted),
+        return await state.reviews.edit(asked, model, history_belief = belief, asker = state.asker(request, id, Ask.EDIT),
                                        request_id = noted["request_id"], now = state.clock())
     except QueueFull as error:
-        links = state.admission.links
-        links.queue_full += 1
+        state.counters.queue_full += 1
         raise PlayerError("review_queue_full", f"{error.limit} editor analyses are waiting.") from None
 
 
@@ -205,9 +180,7 @@ def install_analysis(app: FastAPI, *, read_link: Callable[[Request, str], Awaita
     async def simulate(id: str, body: BranchRequest, request: Request) -> ReviewProgress:
         state = request.app.state.gateway
         request.state.broker_input = dict(id = id, **body.model_dump())
-        access, links = state.admission, state.admission.links
-        cdata = await access.checked(request.headers.get("x-human-check"), request)
-        client = review_client(request.headers.get("user-agent"), human_checked = access.human is not None, cdata = cdata)
+        client = await state.admission.check(request)
         try:
             payload = await asyncio.to_thread(state.reviews.branch_source, id, now = state.clock())
             frame = ReviewFrame.read(payload["events"], body.at)
@@ -217,20 +190,16 @@ def install_analysis(app: FastAPI, *, read_link: Callable[[Request, str], Awaita
                                             len(payload["events"][1]["scores"]), descriptor["models"])
             deal = await asyncio.to_thread(state.branch_deal, record, frame.point, body.belief)
             job = simulation_id(id, body.at, deal, body.belief, model)
-            address = visitor_address(request.headers.get("x-visitor"))
             events = payload["events"][:frame.first] + record[1:]
             asked = SimulationRun(simulate = SimulationParameters(review = id, events = events,
                 east = payload["east"], seat = payload["seat"], mode = payload["mode"], at = body.at, deal = deal,
                 belief = body.belief), client = client)
             noted = state.request_facts(request)
             noted.setdefault("refs", {}).update(review = job, job = job)
-            return await state.reviews.simulate(asked, model, priority = state.priority(address, job, Service.REVIEW, noted),
+            return await state.reviews.simulate(asked, model, asker = state.asker(request, job, Ask.REVIEW),
                 request_id = noted["request_id"], now = state.clock(), pace = descriptor["queues"][SIMULATION_QUEUE]["pace"])
-        except NormalQueueBusy:
-            state.request_facts(request)["refused"] = "normal_throttle"
-            raise PlayerError("review_queue_full", "Reviews are busy. Try again later.") from None
         except QueueFull as error:
-            links.queue_full += 1
+            state.counters.queue_full += 1
             raise PlayerError("review_queue_full", f"{error.limit} reviews are waiting.") from None
 
     @page.post("/api/edits/review")
@@ -252,14 +221,13 @@ def install_analysis(app: FastAPI, *, read_link: Callable[[Request, str], Awaita
     @page.post("/api/logs", response_model = ReadLink, responses = {202: {"model": Receipt}})
     async def logs(body: LinkRequest, request: Request) -> Response:
         state = request.app.state.gateway
-        access, counters = state.admission, state.admission.links
-        await access.checked(request.headers.get("x-human-check"), request)
+        await state.admission.check(request)
         text = link_in(body.link)
         try:
             return await read_link(request, text)
         except PlayerError as error:
             site = urllib.parse.urlsplit(text).hostname or "no site"
-            counters.refused[(error.code, site)] += 1
+            state.counters.refused[(error.code, site)] += 1
             raise
 
     app.include_router(page)

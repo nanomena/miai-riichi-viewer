@@ -18,10 +18,8 @@
 
 The fetch worker reads every Tenhou link through this: Tenhou's JSON endpoint (``mjlog2json.cgi``) answers no log for
 some games it keeps (those of five-digit private lobbies), while its XML endpoint serves them all. The log written
-here is the one that endpoint writes for the games it does answer, field for field, so a review's id and the day's
-game count are the same whichever way a game reached the site (``tests/test_tenhou_mjlog.py``). With a proxy
-(``majsoul/relay.py`` run on another machine) the request leaves through it and never around it, so Tenhou does not
-see the server's own address either.
+here is the one that endpoint writes for the games it does answer, field for field, so a review's id is the same
+whichever way a game was read. With a proxy the request leaves through it and never around it.
 """
 
 from __future__ import annotations

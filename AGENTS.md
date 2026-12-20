@@ -108,6 +108,10 @@ provides desktop features such as Settings and Library.
   any missing checks, including real-window review if models were unavailable.
   Keep private records, credentials, signing keys and weights out of commits
   and PRs.
+- Each host supplies its own [Admission](miai/riichi/admission.py) and
+  [request check](miai/riichi/frontend/src/requestCheck.tsx). This repository
+  holds the interfaces and the desktop's implementations only; keep every other
+  host's rules, checks and operations out of it.
 
 ## GitHub release notes
 

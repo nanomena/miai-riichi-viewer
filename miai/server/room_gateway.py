@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 import json
 import logging
 import secrets
-from typing import Any, AsyncContextManager, AsyncIterator, Awaitable, Callable, Optional, Protocol
+from typing import Any, AsyncContextManager, AsyncIterator, Awaitable, Callable, Mapping, Optional, Protocol
 
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
@@ -40,7 +40,6 @@ from starlette.websockets import WebSocketState
 
 from miai.requests.middleware import facts
 from miai.requests.sender import RequestLogSender
-from miai.requests.visitors import client_of
 from miai.server.bot import BotIdentity
 from miai.server.broker.commands import install_commands
 from miai.server.errors import (
@@ -161,10 +160,12 @@ def build_room_gateway(
     store: RoomStore,
     adapter: GatewayAdapter,
     faults: Faults,
+    client_label: Callable[[Mapping[str, str]], str],
     bus: RoomBus | None = None,
     state: object | None = None,
     state_attr: str | None = None,
 ) -> GatewayKit:
+    """``client_label`` names the client of a seat's socket from its headers, as the host tells clients apart."""
     protocol = identity_for(service)
     inbound: TypeAdapter[Any] = TypeAdapter(adapter.inbound)
     outbound: TypeAdapter[Any] = TypeAdapter(adapter.outbound)
@@ -377,7 +378,7 @@ def build_room_gateway(
             return
 
         token = hello["player_token"].strip()
-        seat = await asyncio.to_thread(store.touch, code, token, client = client_of(websocket.headers.get("user-agent")))
+        seat = await asyncio.to_thread(store.touch, code, token, client = client_label(websocket.headers))
         if seat is None:
             facts(websocket)["error_code"] = "invalid_token"
             await _send(websocket, refusal("invalid_token", "Invalid player token."))

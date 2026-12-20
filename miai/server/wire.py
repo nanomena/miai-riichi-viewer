@@ -288,7 +288,7 @@ class ModeSummary(TypedDict):
 
 @with_config(FORBID)
 class LeftOut(TypedDict):
-    """Hands scripts played in the range, counted nowhere else (miai/requests/visitors.py)."""
+    """Hands scripts played in the range, counted nowhere else."""
 
     hands: int
     sessions: int

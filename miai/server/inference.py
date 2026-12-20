@@ -59,7 +59,6 @@ from miai.server.database import Database
 from miai.server.faults import Faults
 from miai.requests.sender import RequestLogSender
 from miai.server.telemetry import LatencyWindow
-from miai.requests.visitors import visitor_address
 
 log = logging.getLogger("miai.server")
 
@@ -708,11 +707,6 @@ for 60 full UTC days after the day they were recorded, then replaced with an ide
 made using a secret key. That identifier cannot be turned back into the address and
 lets us tell visitors apart.
 """
-
-
-def request_address(request: Request) -> str:
-    """The address a query came from, behind the front's proxy."""
-    return visitor_address(request.headers.get("x-visitor"))
 
 
 def build_action_router(

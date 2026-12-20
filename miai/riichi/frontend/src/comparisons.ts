@@ -139,7 +139,7 @@ export async function askLocalReviews(revision: string, chosen: readonly ChosenM
   return (await askModels(chosen, ask, 0)).id;
 }
 
-/** Submit in order of preference, retaining display order. Each POST consumes its own human check.
+/** Submit in order of preference, retaining display order. Each POST passes its own check.
  *  Polling one accepted review never holds up the next submission. */
 async function askModels<T extends Pick<ChosenModel, 'name' | 'external'>>(chosen: readonly T[],
     ask: (model: T) => Promise<Paths['POST /api/reviews']['response']>, preferred: number) {
@@ -227,7 +227,7 @@ async function submitComparison(id: string, { edit, headers }: ComparisonSource,
     : api('POST /api/local/reviews', { body: { ...local, request: { log, seat, mode } }, headers });
 }
 
-/** Reserve a place before asking. Only submission uses the shared human check, the reviews run independently.
+/** Reserve a place before asking. Only submission passes the shared check, the reviews run independently.
  *  Retrying a refusal reuses its place. A reload cannot revive an interrupted submission. */
 export async function addComparison(id: string, main: string, source: ComparisonSource, offer: Offer, retry: number | null): Promise<void> {
   if (running.has(id)) return;

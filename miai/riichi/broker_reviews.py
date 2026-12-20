@@ -16,53 +16,32 @@
 # Reserved.
 """One durable review publisher and status reader for the gateway and table backend."""
 
-from dataclasses import dataclass
-from typing import Callable, Iterable
+from typing import Callable
 
+from miai.riichi.admission import Admission, Asker, Entry
 from miai.riichi.edit_requests import edit_id
 from miai.riichi.modes import bot_for
-from miai.riichi.limits import Allowances, MAX_QUEUED_PER_ADDRESS, Service
 from miai.riichi.prepare_inputs import PREPARE_QUEUES, PrepareInputs
 from miai.riichi.review_requests import EDITED, PACE, SIMULATION, SIMULATION_PACE, UNREAD_EVENTS, check_analysis_size, recorded_model, review_id, simulation_id
 from miai.riichi.review_store import REVIEW_ID, ReviewStore, shown
 from miai.server.broker.jobs import JobTable
 from miai.server.broker.client import Publisher
 from miai.server.broker.liveness import pool_descriptor
-from miai.server.broker.messages import Body, Message, MessagePriority, Schemas
+from miai.server.broker.messages import Body, Message, Schemas
 from miai.riichi.messages import REVIEW_QUEUE, SIMULATION_QUEUE, EditReview, Kind, PrepareRun, ReviewRun, SimulationRun
 from miai.server.broker.limits import QueueFull
 import asyncio
 import time
 from miai.server.errors import PlayerError
 
-NORMAL_PRIORITY_GAP_SECONDS = 60.0  # global minimum gap between normal-priority (script/batched) admissions
-
-
-class NormalQueueBusy(QueueFull):
-    """A normal-priority (script/batched) review refused because the queue is busy or inside its global cooldown."""
-
-
-@dataclass(frozen = True)
-class AddressAdmission:
-    ledger: Allowances
-    address: str
-    game: str
-    service: Service
-    facts: dict
-
 
 class BrokerReviews:
     def __init__(self, jobs: JobTable, publisher: Publisher, stores: dict[str, ReviewStore], *, schemas: Schemas,
-                 clock: Callable[[], float] = time.time,
-                 normal_gap_seconds: float = NORMAL_PRIORITY_GAP_SECONDS,
-                 max_queued_per_address: int = MAX_QUEUED_PER_ADDRESS) -> None:
-        if max_queued_per_address < 1:
-            raise ValueError('max_queued_per_address must be at least 1.')
+                 admission: Admission, clock: Callable[[], float] = time.time) -> None:
         self.jobs, self.publisher, self.stores = jobs, publisher, stores
         self.schemas = schemas
+        self.admission = admission
         self.clock = clock
-        self.normal_gap_seconds = normal_gap_seconds
-        self.max_queued_per_address = max_queued_per_address
         self.archives = tuple(dict.fromkeys(stores.values()))
         self.inputs = PrepareInputs(stores['riichi.prepared.v4'], jobs, schemas = schemas)
 
@@ -146,9 +125,9 @@ class BrokerReviews:
             progress["review"] = shown(payload)
         return progress
 
-    def _admit_sync(self, id: str, queue: str, kind: Kind, body: Body, *, priority: MessagePriority | AddressAdmission, request_id: str, now: float,
+    def _admit_sync(self, id: str, queue: str, kind: Kind, body: Body, *, asker: Asker, request_id: str, now: float,
                     mode: str, source: str, client: str | None, seat: int, events: int | None,
-                    expected_seconds: float, peer_ids: Iterable[str] = ()) -> int | None:
+                    expected_seconds: float) -> int | None:
         if kind == Kind.PREPARE:
             pool_descriptor(self.jobs, 'prepare', queue)
         # Simulation runs directly on its own queue but reserves a slot in the main review class.
@@ -158,84 +137,55 @@ class BrokerReviews:
             current = self.jobs.get(id)
             cached = store.path(id).is_file() or current is not None and current['result'] is not None
             existing = cached or current is not None and current['state'] == 'queued'
-            capacity = self.publisher.topology.queues[destination].admission_limit
             message = Message(id, request_id, now, kind, body, schemas = self.schemas)
             retain = kind == Kind.PREPARE and not existing
             if retain:
                 self.inputs.write(id, queue, message)
-            added = row = None
-            admission = priority
+            entry = Entry(id = id, queue = queue, kind = kind.value, message = message, destination = destination,
+                          capacity = self.publisher.topology.queues[destination].admission_limit, existing = existing,
+                          mode = mode, source = source, client = client, seat = seat, events = events,
+                          expected_seconds = expected_seconds, now = now)
             try:
                 with self.jobs.database.write_transaction() as conn:
-                    if isinstance(admission, AddressAdmission):
-                        ledger, address = admission.ledger, admission.address
-                        added = ledger.admit_in(conn, address, id, admission.game, admission.service)
-                        if admission.service is Service.REVIEW:
-                            priority = ledger.review_priority_in(conn, address, client)
-                            peer_ids = ledger.review_ids_in(conn, address, exclude = id)
-                        else:
-                            priority = MessagePriority.NORMAL
-                    if not existing:
-                        throttled = priority is MessagePriority.NORMAL and destination == REVIEW_QUEUE
-                        if (priority is MessagePriority.HIGH and destination == REVIEW_QUEUE and peer_ids
-                                and self.jobs.count_queued_in(conn, peer_ids, destination) >= self.max_queued_per_address):
-                            raise NormalQueueBusy(destination, capacity)
-                        if (throttled and self.normal_gap_seconds > 0
-                                and not self.jobs.reserve_normal_in(conn, destination, now, self.normal_gap_seconds)):
-                            raise NormalQueueBusy(destination, capacity)
-                        try:
-                            admitted = self.jobs.admit_in(conn, id, queue, kind.value, accepted_at = now,
-                                final_destination = destination, capacity = 1 if throttled else capacity,
-                                mode = mode, source = source, client = client, seat = seat, events = events,
-                                expected_seconds = expected_seconds)
-                        except QueueFull:
-                            if throttled:
-                                raise NormalQueueBusy(destination, capacity) from None
-                            raise
-                        if admitted:
-                            row = self.jobs.enqueue_in(conn, "analysis", queue, message, priority)
+                    return self.admission.enter_in(conn, self.jobs, entry, asker)
             except (QueueFull, PlayerError):
                 if retain:
                     self.inputs.path(id).unlink(missing_ok = True)
                 raise
-            if added is not None:
-                admission.facts["allowance"] = added.record()
-            return row
 
-    async def publish(self, id: str, queue: str, kind: Kind, body: Body, *, priority: MessagePriority | AddressAdmission, request_id: str, now: float,
-                      mode: str, source: str, client: str | None, seat: int, events: int | None, expected_seconds: float,
-                      peer_ids: Iterable[str] = ()) -> dict:
+    async def publish(self, id: str, queue: str, kind: Kind, body: Body, *, asker: Asker, request_id: str, now: float,
+                      mode: str, source: str, client: str | None, seat: int, events: int | None,
+                      expected_seconds: float) -> dict:
         row = await asyncio.to_thread(
-            self._admit_sync, id, queue, kind, body, priority = priority, request_id = request_id, now = now,
+            self._admit_sync, id, queue, kind, body, asker = asker, request_id = request_id, now = now,
             mode = mode, source = source, client = client, seat = seat, events = events,
-            expected_seconds = expected_seconds, peer_ids = peer_ids)
+            expected_seconds = expected_seconds)
         if row is not None:
             await self.jobs.outbox.dispatch(self.publisher, row)
         return await asyncio.to_thread(self.progress, id, now = now)
 
-    async def review(self, body: ReviewRun, queue: str, model: str | None, *, priority: MessagePriority | AddressAdmission, request_id: str, now: float,
-                     pace: float, peer_ids: Iterable[str] = ()) -> dict:
+    async def review(self, body: ReviewRun, queue: str, model: str | None, *, asker: Asker, request_id: str, now: float,
+                     pace: float) -> dict:
         if type(body.log.get('events')) is list:
             check_analysis_size(len(body.log['events']))
         id = review_id(body.log, body.seat, body.mode, model)
-        return await self.publish(id, 'riichi.prepare.v4', Kind.PREPARE, PrepareRun(target = queue, request = body), priority = priority,
+        return await self.publish(id, 'riichi.prepare.v4', Kind.PREPARE, PrepareRun(target = queue, request = body), asker = asker,
             request_id = request_id, now = now,
             mode = body.mode, source = body.source, client = body.client, seat = body.seat,
-            events = None, expected_seconds = UNREAD_EVENTS * pace, peer_ids = peer_ids)
+            events = None, expected_seconds = UNREAD_EVENTS * pace)
 
-    async def simulate(self, body: SimulationRun, model: str, *, priority: MessagePriority | AddressAdmission, request_id: str, now: float, pace: float,
-                       peer_ids: Iterable[str] = ()) -> dict:
+    async def simulate(self, body: SimulationRun, model: str, *, asker: Asker, request_id: str, now: float, pace: float) -> dict:
         asked = body.simulate
         check_analysis_size(len(asked.events), multiplier = SIMULATION_PACE)
         id = simulation_id(asked.review, asked.at, asked.deal, asked.belief, model)
-        return await self.publish(id, SIMULATION_QUEUE, Kind.SIMULATION, body, priority = priority, request_id = request_id, now = now,
+        return await self.publish(id, SIMULATION_QUEUE, Kind.SIMULATION, body, asker = asker, request_id = request_id, now = now,
             mode = asked.mode, source = SIMULATION, client = body.client, seat = asked.seat,
-            events = len(asked.events), expected_seconds = len(asked.events) * SIMULATION_PACE * pace, peer_ids = peer_ids)
+            events = len(asked.events), expected_seconds = len(asked.events) * SIMULATION_PACE * pace)
 
-    async def edit(self, body: EditReview, model: str, *, priority: MessagePriority | AddressAdmission, history_belief: str, request_id: str, now: float) -> dict:
+    async def edit(self, body: EditReview, model: str, *, asker: Asker, history_belief: str, request_id: str, now: float) -> dict:
         check_analysis_size(len(body.events))
         id = edit_id(body.events, body.names, body.seat, body.east, body.mode, model, history_belief = history_belief)
         return await self.publish(id, 'riichi.prepare.interactive.v5', Kind.PREPARE, PrepareRun(target = 'riichi.prepared.edit.v4', request = body),
-            priority = priority, request_id = request_id, now = now,
+            asker = asker, request_id = request_id, now = now,
             mode = body.mode, source = EDITED, client = body.client, seat = body.seat,
             events = len(body.events), expected_seconds = len(body.events) * PACE)

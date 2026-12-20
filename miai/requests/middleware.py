@@ -22,8 +22,7 @@ import time
 from urllib.parse import parse_qs
 
 from miai.requests.fields import ERROR_CAP, HEADERS, REQUEST_CAP, project, route_for
-from miai.requests.record import REQUEST_ID, SCHEMA, build_app_record
-from miai.requests.visitors import client_of, visitor_address
+from miai.requests.record import LOCAL, REQUEST_ID, SCHEMA, build_app_record
 from miai.requests.sender import RequestLogSender
 
 _HEADER_NAMES = {name.encode("ascii"): name for name in HEADERS}
@@ -118,8 +117,7 @@ class RequestLogMiddleware:
             record = dict(v = SCHEMA, t = round(self.sender.clock(), 3), kind = "ws", service = self.service,
                           request_id = request_id, method = "WS", path = scope["path"], route = entry.path, event = event,
                           room = scope.get("path_params", {}).get("code"),
-                          address = visitor_address(headers.get("x-visitor")), ua = headers.get("user-agent", ""),
-                          client = client_of(headers.get("user-agent")), via_nginx = via_nginx,
+                          address = LOCAL, ua = headers.get("user-agent", ""), via_nginx = via_nginx,
                           duration_s = round(self.monotonic() - started, 6), close_code = close_code, closed_by = closed_by, **counts)
             record.update(project(noted, ("seat", "protocol", "error_code")))
             self.sender.send(record)

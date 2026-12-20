@@ -18,12 +18,12 @@ import { lazyComponent, navigate, Router, useDocumentTitle, useStrings, type Rou
 import Branch from './pages/Branch';
 import type { BranchKind } from './pages/Branch';
 import type { Belief } from './review/review';
-import Home from './pages/Home';
 import LiveRoom from './pages/LiveRoom';
 import Room from './pages/Room';
 import { TileShelf } from './board/Tile';
 import { strings } from './i18n';
 import { desktop } from './desktop';
+import { RequestCheckProvider, type UseRequestCheck } from './requestCheck';
 import { Viewer } from './Viewer';
 
 // The editor, a room of its own.
@@ -33,7 +33,14 @@ const Settings = lazyComponent(() => import('./pages/Settings'));
 // The desktop app's game library, also only in its windows.
 const Library = lazyComponent(() => import('./pages/Library'));
 
-const viewerRoutes: RouteTable = {
+/** What each host supplies: its home page, and the check its pages' costly requests pass. */
+export interface Host {
+  /** The home page, on its review tab at `/` and its play tab at `/play`. */
+  Home: (props: { navigate: (path: string) => void; tab: 'play' | 'review' }) => JSX.Element;
+  useRequestCheck: UseRequestCheck;
+}
+
+const viewerRoutes = (Home: Host['Home']): RouteTable => ({
   routes: [
     { pattern: '/e', path: /^\/e\/?$/, lazy: true, page: () => <Editor navigate={navigate} /> },
     ...(desktop ? [
@@ -62,14 +69,19 @@ const viewerRoutes: RouteTable = {
     { pattern: '/play', path: /^\/play\/?$/, lazy: false, page: () => <Home navigate={navigate} tab="play" /> },
   ],
   fallback: () => <Home navigate={navigate} tab="review" />,
-};
+});
 
 /** Each host supplies its own pages before the shared player routes. */
-export function createViewerApp(pages: RouteTable['routes']) {
-  const table = { routes: [...pages, ...viewerRoutes.routes], fallback: viewerRoutes.fallback };
+export function createViewerApp(pages: RouteTable['routes'], host: Host) {
+  const shared = viewerRoutes(host.Home);
+  const table = { routes: [...pages, ...shared.routes], fallback: shared.fallback };
   return function App(): JSX.Element {
     useDocumentTitle(useStrings(strings).documentTitle);
     const page = <><Router table={table} /><TileShelf /></>;
-    return desktop ? <Viewer>{page}</Viewer> : page;
+    return (
+      <RequestCheckProvider value={host.useRequestCheck}>
+        {desktop ? <Viewer>{page}</Viewer> : page}
+      </RequestCheckProvider>
+    );
   };
 }

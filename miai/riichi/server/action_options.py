@@ -18,39 +18,14 @@
 
 from __future__ import annotations
 
-import math
 from typing import Any, Callable
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from miai.requests.middleware import facts
 from miai.riichi.seat_queries import SeatQueries
-from miai.server.database import Database
-from miai.server.inference import ActionAnswer, ActionBatchResponse, ActionQuery, ActionQueryService, request_address
-
-OPTIONS_SECONDS = 2.
-
-
-class AddressPace:
-    """One query from an address in each `seconds`: the whole limit of the entry it paces."""
-
-    def __init__(self, seconds: float, *, database: Database, clock: Callable[[], float]) -> None:
-        self.seconds, self.database, self.clock = seconds, database, clock
-        with self.database.connection() as connection:
-            connection.execute("CREATE TABLE IF NOT EXISTS action_pace(address TEXT PRIMARY KEY, until REAL NOT NULL)")
-            connection.execute("CREATE INDEX IF NOT EXISTS action_pace_expiry ON action_pace(until)")
-
-    def wait(self, address: str) -> float:
-        """One interval across both HTTP generations, even while the predecessor drains."""
-        with self.database.write_transaction() as connection:
-            now = self.clock()
-            connection.execute("DELETE FROM action_pace WHERE until <= ?", (now,))
-            row = connection.execute("SELECT until FROM action_pace WHERE address = ?", (address,)).fetchone()
-            if row is not None:
-                return row["until"] - now
-            connection.execute("INSERT INTO action_pace VALUES (?, ?)", (address, now + self.seconds))
-            return 0.
+from miai.server.inference import ActionAnswer, ActionBatchResponse, ActionQuery, ActionQueryService
 
 
 class ActionOptionsRequest(BaseModel):
@@ -59,14 +34,12 @@ class ActionOptionsRequest(BaseModel):
     queries: list[ActionQuery] = Field(min_length = 1, max_length = 1, description = "One query.")
 
 
-def add_options_route(router: APIRouter, service: ActionQueryService, seats: SeatQueries, *, pace: AddressPace | None,
-                      example_inputs: dict[str, Any]) -> None:
+def add_options_route(router: APIRouter, service: ActionQueryService, seats: SeatQueries, *,
+                      check: Callable[[Request], None], example_inputs: dict[str, Any]) -> None:
+    """``check`` passes a query to this entry or raises its refusal (the host's ``Admission.check_options``)."""
+
     async def options(payload: ActionOptionsRequest, request: Request) -> ActionBatchResponse:
-        if pace is not None:
-            wait = pace.wait(request_address(request))
-            if wait > 0:
-                raise HTTPException(status_code = 429, detail = f"This entry answers one query every {pace.seconds:g} seconds from an address.",
-                                    headers = {"Retry-After": str(math.ceil(wait))})
+        check(request)
         answers = await service.answer(payload.queries, seats.step_with_options, 0., request_facts = facts(request))
         return ActionBatchResponse(answers = [ActionAnswer(**answer) for answer in answers])
 
@@ -82,5 +55,5 @@ def add_options_route(router: APIRouter, service: ActionQueryService, seats: Sea
                 for name, value in example_inputs.items()
             }}}},
         },
-        responses = {422: {"description": "Invalid request"}, 429: {"description": "Sooner than the entry's pace, or queue full"}},
+        responses = {422: {"description": "Invalid request"}, 429: {"description": "Too many requests, or queue full"}},
     )

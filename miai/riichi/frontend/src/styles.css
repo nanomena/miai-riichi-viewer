@@ -112,7 +112,7 @@ html.viewer-window:has(body .page) { scrollbar-gutter: auto; }
   box-shadow: var(--shadow-lift);
 }
 .viewer-import::backdrop { background: var(--overlay); }
-.review-check .human-check, .viewer-import .human-check { top: 50%; transform: translate(-50%, -50%); }
+.review-check .request-check, .viewer-import .request-check { top: 50%; transform: translate(-50%, -50%); }
 .viewer-import .settings-actions { justify-content: flex-end; }
 .viewer-import .primary-button { height: 34px; padding-block: 0; }
 .viewer-import [role="alert"] { color: var(--bad); }
@@ -302,18 +302,10 @@ html.viewer-window:has(body .page) { scrollbar-gutter: auto; }
 }
 /* Each name on one line, with a slimmer pad, so three bubbles (the modes) fit a 390px window in every language. */
 .page-home .choices > button { padding-inline: 6px; white-space: nowrap; }
-/* The human check: Turnstile's own box (300px, its narrowest) centred under the link button, over the page, open
-   only while Cloudflare wants a click.
-   Closed, it stays laid out but unseen, so Turnstile can pass a visitor without it. */
+/* Where the host's check shows itself: centred under the button that asked, over the page, taking no room. */
 .link-anchor { position: relative; }
-.human-check {
-  position: absolute; top: calc(100% + 6px); left: 50%; width: 300px; transform: translateX(-50%); z-index: 20;
-  border-radius: 6px; box-shadow: var(--shadow-hover);
-  visibility: hidden; opacity: 0; transition: opacity 120ms;
-}
-.human-check[data-open="true"] { visibility: visible; opacity: 1; }
-.human-check > div { height: 65px; }
-/* both tabs stay mounted (each keeps its own human check); the other one is hidden */
+.request-check { position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); z-index: 20; }
+/* both tabs stay mounted (each keeps its own check); the other one is hidden */
 .page-home .card-panel[hidden] { display: none; }
 
 /* ---------- buttons of the room ---------- */
@@ -363,7 +355,7 @@ html.viewer-window:has(body .page) { scrollbar-gutter: auto; }
 }
 .room-message p { margin: 0; max-width: 420px; line-height: 1.5; }
 .room-message .action-btn { width: 176px; }
-/* A branch's page: the human check's box opens under its message, the box's own width, taking no room itself. */
+/* A branch's page: the check's box opens under its message, taking no room itself. */
 .branch-check { position: relative; width: 300px; height: 0; }
 .review-progress { display: block; width: 240px; height: 4px; border-radius: 2px; background: var(--border); overflow: hidden; }
 .review-progress-fill { display: block; height: 100%; background: var(--live); transition: width 100ms linear; }
@@ -446,7 +438,7 @@ html.viewer-window:has(body .page) { scrollbar-gutter: auto; }
   display: flex; align-items: center; justify-content: center; height: var(--side-btn);
   font-size: var(--type-small-strong-size); font-weight: var(--type-small-strong-weight); color: var(--text);
 }
-.review-check .human-check { position: fixed; z-index: 40; }
+.review-check .request-check { position: fixed; z-index: 40; }
 .action-btn.model-switch { position: relative; }
 .model-jobs { position: absolute; bottom: 0; left: 0; right: 0; height: 3px; display: flex; gap: 2px; }
 .model-jobs > * { flex: 1; height: 100%; min-width: 0; }
@@ -963,9 +955,9 @@ button.center-meta:hover .left { color: var(--text); }
 .side-col .dcard { flex: 1; height: auto; padding: 7px 12px; }
 .side-col .side-foot { flex: none; padding: 3.5px 12px; }
 .side-col .nav { flex: none; grid-template-rows: repeat(4, var(--line)); row-gap: 0; align-items: center; }
-/* The controls' human check and a branch's error open over the decision card, above the buttons that asked. */
+/* The controls' check and a branch's error open over the decision card, above the buttons that asked. */
 .side-col .side-foot { position: relative; }
-.side-col .side-foot .human-check { top: auto; bottom: calc(100% + 6px); }
+.side-col .side-foot .request-check { top: auto; bottom: calc(100% + 6px); }
 .header-original { color: inherit; }
 /* As tall as the live table's call buttons; a line leaves them about the 6px apart the grid's columns are. */
 .side-col .nav .action-btn { height: var(--side-btn); }

@@ -22,7 +22,6 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
 from functools import partial
 import logging
-import time
 from typing import AsyncIterator, Optional
 
 from fastapi import FastAPI
@@ -33,15 +32,13 @@ from miai.requests.store import RequestStore
 from miai.riichi.action_inputs import MJAI_HISTORY
 from miai.riichi.backend import Backend
 from miai.riichi.branch_deals import draw_deal, system_shuffle
-from miai.riichi.human import HumanCheck
 
 from miai.riichi.analysis_routes import GatewayState, install_analysis, install_capabilities, read_tenhou
-from miai.riichi.review_requests import LogOrigins
-from miai.riichi.review_requests import LinkCounters, RequestAdmission
+from miai.riichi.review_requests import LinkCounters, LogOrigins
 from miai.riichi.server.review_logs import install_review_logs
 from miai.riichi.server.room_routes import PLAYER_PATHS, TableGatewayAdapter, install_room_routes
 from miai.riichi.server.action_docs import ACTION_API_DESCRIPTION, EXAMPLE_INPUTS
-from miai.riichi.server.action_options import OPTIONS_SECONDS, AddressPace, add_options_route
+from miai.riichi.server.action_options import add_options_route
 from miai.riichi.table_commands import TableGateway
 from miai.server.action_follow import FollowStats
 from miai.server.broker.commands import Commands, install_commands
@@ -76,7 +73,6 @@ def create_app(
     request_store: RequestStore,
     backend: Backend,
     frontend_dist: Optional[str],
-    human: Optional[HumanCheck] = None,
     tables: Optional[TableGateway] = None,
     room_bus: Optional[RoomBus] = None,
     action_batch_seconds: float = BATCH_SECONDS,
@@ -84,6 +80,7 @@ def create_app(
     """Riichi room gateway with local Action inference and broker-backed table play."""
 
     faults = backend.faults
+    admission = backend.admission
     if tables is not None:
         adapter = TableGatewayAdapter(tables)
         kit = build_room_gateway(
@@ -93,6 +90,7 @@ def create_app(
             store = tables.store,
             adapter = adapter,
             faults = faults,
+            client_label = admission.client,
             bus = room_bus,
             state = tables,
             state_attr = "tables",
@@ -125,33 +123,25 @@ def create_app(
         description = ACTION_API_DESCRIPTION,
         example_inputs = EXAMPLE_INPUTS,
     )
-    allowances = backend.allowances
-    pace = (AddressPace(OPTIONS_SECONDS, database = backend.jobs.database, clock = time.time)
-            if allowances is not None else None)
     add_options_route(
         action_router,
         action_queries,
         backend.seats,
-        pace = pace,
+        check = admission.check_options,
         example_inputs = EXAMPLE_INPUTS,
     )
     app.include_router(action_router)
-    links = LinkCounters()
-    app.state.allowances = allowances
-    admission = RequestAdmission(human, links)
     install_analysis(app, read_link = read_tenhou)
 
     page = PageRouter()
 
     install_review_logs(app)
 
-    install_capabilities(page, dict(site_key = human.site_key if human is not None else None,
-                                    majsoul_links = backend.majsoul_links, tenhou_dispatch = False,
+    install_capabilities(page, dict(site_key = None, majsoul_links = backend.majsoul_links, tenhou_dispatch = False,
                                     health = False))
 
     if tables is not None:
-        install_room_routes(page, app, tables = tables, backend = backend,
-                            request_log = request_log, admission = admission)
+        install_room_routes(page, app, tables = tables, backend = backend, request_log = request_log)
 
     app.include_router(page)
     app.include_router(build_page_problem_router(faults, SourceMaps(SOURCE_MAPS / "riichi/frontend/dist/maps")))
@@ -172,7 +162,7 @@ def create_app(
             async with AsyncExitStack() as connections:
                 app.state.reviews = await connections.enter_async_context(backend.connected())
                 app.state.gateway = GatewayState(app.state.reviews, Commands(backend.jobs.database),
-                    app.state.reviews.publisher, admission, allowances, LogOrigins(backend.jobs.database),
+                    app.state.reviews.publisher, admission, LinkCounters(), LogOrigins(backend.jobs.database),
                     backend.logs, faults, backend.request_facts, partial(draw_deal, shuffle = system_shuffle))
                 if tables is not None and tables.commands.client is None:
                     tables.commands.connect(app.state.reviews.publisher)

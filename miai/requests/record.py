@@ -30,12 +30,11 @@ from pathlib import Path
 from typing import BinaryIO, Literal, NotRequired, TypedDict, get_args
 
 from miai.requests.fields import JOB_EVENTS, JOB_FUNCTIONS, SERVICES, Route, project
-from miai.requests.visitors import client_of, visitor_address
 
 SCHEMA = 1
 REQUEST_ID = re.compile(r"[0-9]{10}\.[0-9]{3}-[0-9a-f]{32}")
 EST = dt.timezone(dt.timedelta(hours = -5), "EST")
-ZONE = re.compile(r"[A-Za-z0-9_+\-/]{1,64}")
+LOCAL = "local"  # every request's address: the desktop serves its own computer
 
 
 class Record(TypedDict):
@@ -175,31 +174,13 @@ def atomic_json(path: Path, data: dict) -> None:
     partial.replace(path)
 
 
-def read_zone(cdata: str | None) -> tuple[str | None, int | None]:
-    """The human check's time zone and offset; absent and unreadable remain distinct."""
-
-    if not cdata:
-        return None, None
-    try:
-        zone, offset = bytes.fromhex(cdata).decode("utf-8").split("|")
-        minutes = int(offset)
-    except ValueError:
-        return "?", None
-    if not ZONE.fullmatch(zone) or not -1440 <= minutes <= 1440:
-        return "?", None
-    return zone, minutes
-
-
 def build_app_record(*, service: str, entry: Route, path: str, headers: dict[str, str], request_id: str,
                      via_nginx: bool, status: int | None, now: float, handler_s: float, facts: dict,
                      args_kept: dict) -> dict:
-    ua = headers.get("user-agent", "")
     record = dict(v = SCHEMA, t = round(now, 3), kind = "app", request_id = request_id, service = service,
-                  route = entry.path, method = entry.method, path = path, status = status,
-                  address = visitor_address(headers.get("x-visitor")),
-                  ua = ua, client = client_of(ua), via_nginx = via_nginx, responded = status is not None,
-                  handler_s = round(handler_s, 6),
-                  args_kept = args_kept, human_check = dict(result = "not_asked", zone = None, offset = None))
+                  route = entry.path, method = entry.method, path = path, status = status, address = LOCAL,
+                  ua = headers.get("user-agent", ""), via_nginx = via_nginx, responded = status is not None,
+                  handler_s = round(handler_s, 6), args_kept = args_kept)
     for key in ("fault", "refused"):
         if key in facts:
             record[key] = facts[key]
@@ -207,49 +188,6 @@ def build_app_record(*, service: str, entry: Route, path: str, headers: dict[str
     refs = facts.get("refs")
     if isinstance(refs, dict):
         record["refs"] = {key: refs[key] for key in ("review", "room", "job", "player", "site") if key in refs}
-    check = facts.get("human_check")
-    if isinstance(check, dict):
-        for key in ("result", "zone", "offset"):
-            if key in check:
-                record["human_check"][key] = check[key]
-    return record
-
-
-def edge_record(raw: dict) -> dict:
-    """Convert nginx's JSON strings into the one typed edge schema."""
-
-    def number(value: object, convert):
-        if value is None or value == "-":
-            return None
-        parsed = convert(value)
-        if not math.isfinite(parsed):
-            raise ValueError("Non-finite edge timing")
-        return parsed
-
-    def upstream(value: object, convert):
-        parts = re.split(r"\s*[, :]\s*", str(value).strip()) if value not in (None, "") else ["-"]
-        values = [number(part, convert) for part in parts if part]
-        if not values:
-            raise ValueError("Empty nginx upstream value")
-        return values if len(values) > 1 else values[0]
-
-    record = project(raw, ("request_id", "host", "method", "path", "address", "front", "ua", "args_kept"))
-    duration = number(raw["request_time"], float)
-    if duration is None:
-        raise ValueError("Missing nginx request time")
-    ended = number(raw["msec"], float)
-    if ended is None:
-        raise ValueError("Missing nginx request end time")
-    record.update(v = SCHEMA, kind = "edge", t = round(ended - duration, 3),
-                  request_s = duration, status = int(raw["status"]), client = client_of(raw.get("ua")))
-    for name in ("bytes_in", "bytes_out"):
-        if name in raw:
-            record[name] = number(raw[name], int)
-    for name in ("upstream_s", "upstream_connect_s"):
-        if name in raw:
-            record[name] = upstream(raw[name], float)
-    if "upstream_status" in raw:
-        record["upstream_status"] = upstream(raw["upstream_status"], int)
     return record
 
 

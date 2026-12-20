@@ -36,7 +36,6 @@ const PLAYER_ERROR_TEXT: Readonly<Record<PlayerErrorCode, PlainTextKey>> = {
   log_fetch_failed: 'errorLogFetchFailed',
   log_fetch_busy: 'errorLogFetchBusy',
   log_fetch_quota: 'errorLogFetchQuota',
-  // An address's own day of Mahjong Soul links reads as the pool's: nothing tells a batch job it was counted.
   link_limit: 'errorLogFetchQuota',
   log_unreadable: 'errorLogUnreadable',
   log_too_long: 'errorLogTooLong',

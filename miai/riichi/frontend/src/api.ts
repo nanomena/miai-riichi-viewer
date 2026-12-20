@@ -135,7 +135,7 @@ export function getEvaluation(name: string) {
   return api('GET /api/evaluations/{name}', { params: { name } });
 }
 
-/** The site's Turnstile key and available services. */
+/** The services the site offers, and what its check needs. */
 export function getHumanCheck() {
   return api('GET /api/human-check', {});
 }

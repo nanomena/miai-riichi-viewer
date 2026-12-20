@@ -19,7 +19,7 @@ import { useErrorText, usePlayerErrorText, useStrings } from '@miai/ui';
 import type { PlayerErrorCode } from '@miai/ui';
 import { askEdits, reviewOffers, type Offer } from '../comparisons';
 import { getReview } from '../api';
-import { useHumanCheck } from '../humanCheck';
+import { useRequestCheck } from '../requestCheck';
 import { strings } from '../i18n';
 import type { EditConflict, Review } from '../review/review';
 import type { MainReview } from '../review/models';
@@ -88,7 +88,7 @@ export function useEditorAnalysis(p: Position, initial: Review | null) {
   const t = useStrings(strings);
   const errorText = useErrorText();
   const playerErrorText = usePlayerErrorText();
-  const human = useHumanCheck();
+  const check = useRequestCheck();
   const selection = useEditorSelection(playersOf(p.events));
   const [submission, setSubmission] = React.useState<Submission | null>(null);
   const generation = React.useRef(0);
@@ -117,7 +117,7 @@ export function useEditorAnalysis(p: Position, initial: Review | null) {
     setSubmission({ status: 'waiting', text: t.editRunning, fill: { from: 0, at: clicked, end: clicked + FIRST_FILL_MS, key: 0 } });
     try {
       let trip = performance.now();
-      const answer = await askEdits(selection.chosen, request(), human.headers);
+      const answer = await askEdits(selection.chosen, request(), check.headers);
       // The analysis is a review of the position, read here when it is done; the same position asked again is the
       // review already made, named but not sent.
       trip = performance.now() - trip;
@@ -176,5 +176,5 @@ export function useEditorAnalysis(p: Position, initial: Review | null) {
     clearSubmission();
     setShowing(false);
   }
-  return { key, selection, busy, waiting, submission, analysis, showing, leave, submit, human, request };
+  return { key, selection, busy, waiting, submission, analysis, showing, leave, submit, check, request };
 }

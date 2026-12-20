@@ -17,7 +17,7 @@
 import React from 'react';
 import { CanvasCaption, navigate, useStrings } from '@miai/ui';
 import type { Position } from './editor/editor';
-import { useHumanCheck } from './humanCheck';
+import { useRequestCheck } from './requestCheck';
 import { desktop } from './desktop';
 import { strings } from './i18n';
 import { reviewerLabels } from './reviewerLabels';
@@ -79,7 +79,7 @@ function ImportDialog(props: { close: () => void }) {
   const [message, setMessage] = React.useState('');
   const [busy, setBusy] = React.useState(false);
   const request = React.useRef(new AbortController());
-  const human = useHumanCheck();
+  const check = useRequestCheck();
   React.useEffect(() => {
     dialog.current!.showModal();
     const active = request.current;
@@ -91,7 +91,7 @@ function ImportDialog(props: { close: () => void }) {
     setMessage('');
     const { signal } = request.current;
     try {
-      const path = review ? await importReview(review, human.headers, signal) : await importPosition(text.trim());
+      const path = review ? await importReview(review, check.headers, signal) : await importPosition(text.trim());
       if (!signal.aborted) {
         props.close();
         navigate(path);
@@ -112,7 +112,7 @@ function ImportDialog(props: { close: () => void }) {
             value={text} disabled={busy} onChange={event => { setText(event.target.value); setMessage(''); }} />
         </label>
         {message && <div role="alert">{message}</div>}
-        {human.slot}
+        {check.slot}
         <div className="settings-actions">
           <button className="secondary-button" type="button" onClick={props.close}>{t.cancelImport}</button>
           <button className="primary-button" type="submit" disabled={busy || !text.trim()}>{busy ? t.readingLink : t.importLink}</button>

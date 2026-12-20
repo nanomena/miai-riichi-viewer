@@ -25,13 +25,13 @@ from typing import AsyncContextManager, Callable
 from fastapi import Request
 
 from miai.server.broker.outbox import Outbox
+from miai.riichi.admission import Admission
 from miai.riichi.broker_reviews import BrokerReviews
 from miai.riichi.review_store import ReviewStore
 from miai.riichi.seat_queries import SeatQueries
 from miai.server.broker.client import Publisher
 from miai.server.broker.events import JobEvents
 from miai.riichi.game_logs import GameLogs
-from miai.riichi.limits import Allowances
 from miai.server.broker.jobs import JobTable
 from miai.server.broker.liveness import LivePools
 from miai.server.broker.topology import Topology
@@ -52,10 +52,10 @@ class Backend:
     seats: SeatQueries
     logs: GameLogs
     majsoul_links: bool
-    allowances: Allowances | None
+    admission: Admission
 
     def make_reviews(self, publisher: Publisher) -> BrokerReviews:
-        return BrokerReviews(self.jobs, publisher, self.stores, schemas = self.events.schemas)
+        return BrokerReviews(self.jobs, publisher, self.stores, schemas = self.events.schemas, admission = self.admission)
 
     @asynccontextmanager
     async def connected(self):

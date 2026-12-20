@@ -95,7 +95,8 @@ class DesktopBackend(Backend):
     engines: Engines
 
     def make_reviews(self, publisher) -> BrokerReviews:
-        return DesktopReviews(self.jobs, publisher, self.stores, schemas = self.events.schemas, engines = self.engines)
+        return DesktopReviews(self.jobs, publisher, self.stores, schemas = self.events.schemas, admission = self.admission,
+                              engines = self.engines)
 
 
 class DesktopReviews(BrokerReviews):
@@ -212,7 +213,8 @@ def install_model_routes(app: FastAPI, tables: TableGateway, engines: Engines) -
     async def open_room(body: SelectedRoom, request: Request) -> OpenedTable:
         table = body.request
         check_table_capacity(table, tables)
-        await request.app.state.gateway.admission.checked(request.headers.get('x-human-check'), request)
+        admission = request.app.state.gateway.admission
+        await admission.check(request)
         players = ROOM_PLAYERS[table.mode]
         request_id = facts(request).get('request_id') or engines.new_id()
 
@@ -227,7 +229,7 @@ def install_model_routes(app: FastAPI, tables: TableGateway, engines: Engines) -
             await asyncio.to_thread(bind)
         except PlayerError as error:
             raise refused(error) from None
-        return await submit_table(table, request, tables, request_id = request_id)
+        return await submit_table(table, request, tables, admission, request_id = request_id)
 
     @page.post('/api/local/reviews')
     async def compare(body: SelectedReview, request: Request) -> ReviewProgress:

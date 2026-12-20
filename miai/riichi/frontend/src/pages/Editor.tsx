@@ -174,7 +174,7 @@ export function Editor(props: { initial: Position; navigate: (path: string) => v
   }, [publish, p]);
   const view = viewOf(p);
   const result = useEditorAnalysis(p, props.analysed);
-  const { key, busy, waiting, submission, analysis, showing, human } = result;
+  const { key, busy, waiting, submission, analysis, showing, check } = result;
   const submit = () => { setSelected(null); return result.submit(); };
   const remembered = React.useRef(new Map<number, ReturnType<typeof openingTurn>>());
   // The analysis on the table, as the review page shows a decision (`DecisionView`): its pointer, zoom, riichi looked
@@ -208,7 +208,7 @@ export function Editor(props: { initial: Position; navigate: (path: string) => v
   // beside its own; a new position's analysis starts again from its main model.
   const current = analysis !== null && analysis.key === key ? analysis : null;
   const selectedModels = useModelReviews(current?.id ?? null, current?.main ?? { state: 'pending', progress: null },
-    { headers: human.headers, edit: result.request });
+    { headers: check.headers, edit: result.request });
   const { shown: models, preview } = useModelPreview(selectedModels);
   const shownReview = models?.current.review ?? null;
   const analysing = showing && selected === null && shownReview !== null;
@@ -462,7 +462,7 @@ export function Editor(props: { initial: Position; navigate: (path: string) => v
             </div>
           )}
           <div className="side-foot">
-            {human.slot}
+            {check.slot}
             {requestError !== null && <ErrorBubble text={requestError} above className="branch-error" />}
             <EditorControls p={p} models={analysed !== null ? selectedModels : null} onPreview={preview} analysable={analysable} filling={submission?.status === 'waiting' ? submission.fill : null} onGame={q => edit(q, null)}
               turn={{ back: going(-1), on: going(1) }}

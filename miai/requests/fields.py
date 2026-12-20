@@ -24,8 +24,7 @@ from typing import Any
 
 GAME_SERVICES = ("riichi", "doudizhu", "guandan", "bridge")
 SERVICES = (*GAME_SERVICES, 'broker')
-HEADERS = frozenset({"user-agent", "x-request-id", "x-visitor", "content-type", "content-length"})
-SECRET_HEADERS = ("x-human-check", "x-miai-local", "cookie", "authorization")
+HEADERS = frozenset({"user-agent", "x-request-id", "content-type", "content-length"})
 DURATION_EDGES_MS = (50, 100, 250, 500, 1000, 2000, 4000, 8000, 15000, 30000, 60000, 120000, 300000)
 OUR_REFUSALS = frozenset({"review_queue_full", "tables_full"})
 JOB_EVENTS = frozenset({"queued", "started", "finished", "transferred", "failed", "expired", "watchdog", "worker_crash", "redelivered"})
@@ -52,7 +51,6 @@ ERROR_CAP = 4096
 ADDRESS_DAYS = 60
 MAX_DATAGRAM = 2202009  # 2.1 MiB, including the header
 REVIEW_STATUS = ("id", "status", "ahead", "elapsed", "estimate", "error", "conflict.at", "conflict.reason")
-ALLOWANCE_FIELDS = ("allowance.t", "allowance.service", "allowance.id", "allowance.game")
 
 
 @dataclass(frozen = True)
@@ -112,19 +110,17 @@ def _routes() -> tuple[Route, ...]:
             add("HEAD", path)
         if service == "riichi":
             add("POST", "/api/logs", "link", record_class = "people", request = ("link",), response = ("seat", "log"),
-                response_blobs = ("log",), facts = ALLOWANCE_FIELDS)
+                response_blobs = ("log",))
             add("POST", "/api/reviews", "analysis", record_class = "people", request = ("seat", "mode"),
-                blobs = ("log",), response = REVIEW_STATUS, facts = ALLOWANCE_FIELDS)
+                blobs = ("log",), response = REVIEW_STATUS)
             add("GET", "/api/reviews/{id}", "analysis")
             add("GET", "/api/review-logs/{id}", "analysis")
-            add("POST", "/api/reviews/{id}/simulate", "analysis", record_class = "people", request = ("at",), response = REVIEW_STATUS,
-                facts = ALLOWANCE_FIELDS)
+            add("POST", "/api/reviews/{id}/simulate", "analysis", record_class = "people", request = ("at",), response = REVIEW_STATUS)
             add("POST", "/api/reviews/{id}/take-over", "tables", record_class = "people", request = ("at",), response = ("room_id",))
             add("POST", "/api/edits/check", "analysis", request = ("seat", "east"),
                 blobs = ("events",), response = ("conflict.at", "conflict.reason"))
             add("POST", "/api/edits/review", "analysis", record_class = "people",
-                request = ("names", "seat", "east", "mode", "source", "focus", "results"), blobs = ("events",), response = ("id",),
-                facts = ALLOWANCE_FIELDS)
+                request = ("names", "seat", "east", "mode", "source", "focus", "results"), blobs = ("events",), response = ("id",))
             add("POST", "/api/rooms", "tables", record_class = "people",
                 request = ("mode", "east", "single", "style", "display_name"), response = ("room_id",))
             add("POST", "/api/rooms/{code}/review", "tables", response = ("id",))
@@ -133,8 +129,7 @@ def _routes() -> tuple[Route, ...]:
             add("GET", "/api/tenhou/dispatches/{id}", "tables")
             add("POST", "/api/rooms/{code}/leave", "tables", response = ("state",))
             add("POST", "/api/rooms/{code}/log", "tables", response = ("id",))
-            add("POST", "/api/health/report", record_class = "people", request = ("function", "page", "code"), response = ("reported",),
-                facts = ALLOWANCE_FIELDS)
+            add("POST", "/api/health/report", record_class = "people", request = ("function", "page", "code"), response = ("reported",))
             add("GET", "/api/human-check")
             add("GET", "/api/evaluations/{name}")
             add("GET", "/log/{id}")

@@ -211,7 +211,7 @@ export function RoomView(props: RoomViewProps): JSX.Element {
 
   const st = steps[idx];
   const branchable = !external && props.branching !== undefined && !ENDED.has(st.kind);
-  // A branch opens in a new tab at its own address at once, the review staying where it is: that page runs the human
+  // A branch opens in a new tab at its own address at once, the review staying where it is: that page runs the host's
   // check, asks the server, and goes on to the branch or says why it could not.
   const branch = (action: (at: number, belief: Belief) => string | null, belief: Belief) => {
     const path = action(st.at + 1, belief);

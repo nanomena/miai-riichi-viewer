@@ -252,7 +252,7 @@ async function requestJson<T>(request: (protocol: string) => Promise<Response>, 
     } else {
       if (!res.ok) throw await requestError(res);
       if (res.status === 202) {
-        // Once admitted, only read the receipt. Never repeat a POST or spend the player's allowance twice.
+        // Once admitted, only read the receipt. Never repeat a POST.
         const accepted = await res.json() as { receipt: string };
         receipt = accepted.receipt;
         deadline = null;

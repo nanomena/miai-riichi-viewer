@@ -14,6 +14,8 @@
 // The Initial Developer of the Original Code is nanomena.
 // All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 // Reserved.
+import { useLocalCheck } from './localCheck';
+import Home from './pages/Home';
 import { createViewerApp } from './ViewerApp';
 
-export default createViewerApp([]);
+export default createViewerApp([], { Home, useRequestCheck: useLocalCheck });

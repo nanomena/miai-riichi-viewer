@@ -18,28 +18,20 @@
 
 from __future__ import annotations
 
-import asyncio
 from collections import Counter
 from dataclasses import dataclass, field
 import hashlib
 import json
 import re
-from typing import TYPE_CHECKING
 
-from fastapi import HTTPException, Request
+from fastapi import HTTPException
 
 from riichi_runtime.game.table_rules import tenhou_table
 
 from miai.riichi.modes import bot_for
 from miai.riichi.frames import ReviewFrame
-from miai.requests.middleware import facts
-from miai.requests.record import read_zone
 from miai.server.database import Database
 from miai.server.errors import PlayerError, player_http_error
-from miai.requests.visitors import client_of, visitor_address
-
-if TYPE_CHECKING:
-    from miai.riichi.human import HumanCheck
 
 
 STALL_SECONDS = 1800  # far past any review's length: a job running this long has stuck
@@ -163,7 +155,7 @@ def simulation_id(review: str, at: int, deal: dict[str, list[int]], belief: str,
 
 
 def game_id(log_json: dict) -> str:
-    """The game a log is, whichever seat or mode a review of it takes: what the day's limit counts."""
+    """The game a log is, whichever seat or mode a review of it takes."""
 
     return _digest({"log": log_json.get("log"), "rule": log_json.get("rule"), "name": log_json.get("name")})
 
@@ -202,32 +194,7 @@ def refused(error: PlayerError) -> HTTPException:
 
 @dataclass
 class LinkCounters:
-    """What the link endpoint met since this process started."""
+    """What the link and review endpoints met since this process started."""
 
     refused: Counter = field(default_factory = Counter)  # links refused, by (code, site)
     queue_full: int = 0  # reviews turned away with the queue full
-    human_check_failed: int = 0  # link reads and reviews refused for a missing or failed human check
-
-
-class RequestAdmission:
-    """The shared human check and request facts for gateway and table backend."""
-
-    def __init__(self, human: HumanCheck | None, links: LinkCounters) -> None:
-        self.human, self.links = human, links
-
-    async def checked(self, token: str | None, request: Request) -> str | None:
-        noted = facts(request)
-        noted['human_check'] = dict(result = 'not_asked', zone = None, offset = None)
-        if self.human is None:
-            return None
-        noted['human_check']['result'] = 'failed' if token else 'absent'
-        remoteip = (request.headers.get("x-visitor") or "").strip() or None
-        try:
-            cdata = await asyncio.to_thread(self.human.verify, token, remoteip = remoteip)
-        except PlayerError as error:
-            self.links.human_check_failed += 1
-            raise refused(error) from None
-        zone, offset = read_zone(cdata)
-        noted['human_check'].update(result = 'passed', zone = zone, offset = offset)
-        return cdata
-

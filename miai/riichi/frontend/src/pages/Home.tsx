@@ -17,23 +17,16 @@
 import React from 'react';
 import {
   ActionWithError,
-  ErrorBubble,
-  HomeFooter,
   HomeHeader,
   LanguagePicker,
   ThemeCorner,
-  frontmatterDate,
-  parseFrontmatter,
   useErrorText,
   useStrings,
 } from '@miai/ui';
-import understandMd from '../understand.md?raw';
 import { askReview, createRoom, readLink, tableRequest } from '../api';
 import type { GameLength } from '../api';
-import { useHealth } from '../health/useHealth';
-import { noticeFor } from '../health/health';
 import { leaveTables, liveSessions } from './LiveRoom';
-import { useHumanCheck } from '../humanCheck';
+import { useRequestCheck } from '../requestCheck';
 import { desktop } from '../desktop';
 import type { Comparison } from '../desktop';
 import { askLocalReviews, askLocalRoom } from '../comparisons';
@@ -47,16 +40,9 @@ import { editorPath, readReviewLog } from '../recordLink';
 import { playMemory } from '../board/playMemory';
 import { canReadLink, logPlayers, modeAcross, modesFor, pastedKind, pastedLog, pastedReview, stillTyped } from '../review/review';
 import type { Players, ReviewMode, TenhouLog } from '../review/review';
-import { LATEST_CHANGELOG_DATE } from '../version';
 import PlayerSwitch from './PlayerSwitch';
-import TenhouDispatch from '../tenhou/TenhouDispatch';
 
-/** The partner credited beside the author in the footer. */
-const PARTNER = { name: '@RuBP', href: 'https://github.com/RuBP17' };
-
-/** The day /understand last changed, from its own frontmatter: the date beside its link. */
-const UNDERSTAND_UPDATED = frontmatterDate(parseFrontmatter(understandMd).meta.updated);
-
+/** The home page of the desktop app and of the local viewer in a browser. */
 interface HomeProps {
   navigate: (path: string) => void;
   /** The tab the page opens on. */
@@ -93,7 +79,7 @@ export default function Home(props: HomeProps): JSX.Element {
   const [busy, setBusy] = React.useState<'link' | 'review' | null>(null);
   // The last request's error, shown beside the button that sent it.
   const [error, setError] = React.useState<{ at: 'link' | 'review'; text: string } | null>(null);
-  const human = useHumanCheck();
+  const check = useRequestCheck();
   const [tab, setTab] = React.useState(props.tab);
   // Whether the log field was left: past that, text that reads as nothing is called wrong even if unfinished.
   const [left, setLeft] = React.useState(false);
@@ -113,7 +99,6 @@ export default function Home(props: HomeProps): JSX.Element {
     return () => window.removeEventListener('popstate', follow);
   }, []);
   const seatLabel = React.useId();
-  const pasteHint = React.useId();
   // The Play tab starts from the last table's settings.
   const [kept] = React.useState(() => playMemory.settings());
   const [name, setName] = React.useState(kept.name);
@@ -126,12 +111,9 @@ export default function Home(props: HomeProps): JSX.Element {
   const editor = editorPath(players);
   const [starting, setStarting] = React.useState(false);
   const [playError, setPlayError] = React.useState<string | null>(null);
-  // Each tab keeps its own human check, under its own button; both stay mounted so neither widget is lost.
-  const playHuman = useHumanCheck();
-  const services = human.services ?? playHuman.services;
-  const hosted = document.querySelector('meta[name="miai-viewer"]') === null;
-  const { health } = useHealth(services?.health === true);
-  const notice = noticeFor(health, tab);
+  // Each tab keeps its own check, under its own button; both stay mounted so neither is lost.
+  const playCheck = useRequestCheck();
+  const services = check.services ?? playCheck.services;
 
   function onPlayers(count: Players): void {
     setPlayers(count);
@@ -148,8 +130,8 @@ export default function Home(props: HomeProps): JSX.Element {
     try {
       await leaveTables();
       const room = desktop
-        ? await askLocalRoom(list!.revision, opponentRow!.index, tableRequest(players, length, list!.comparisons[players][opponentRow!.index].mode, shown), playHuman.headers)
-        : await createRoom(tableRequest(players, length, style, shown), playHuman.headers);
+        ? await askLocalRoom(list!.revision, opponentRow!.index, tableRequest(players, length, list!.comparisons[players][opponentRow!.index].mode, shown), playCheck.headers)
+        : await createRoom(tableRequest(players, length, style, shown), playCheck.headers);
       liveSessions.persist(room.room_id, { seat: String(room.your_seat), token: room.your_token });
       // The desktop keeps the Miai mode it played against, a remote opponent leaving the size's style as it was.
       playMemory.keepSettings({ players, length, style, name });
@@ -163,15 +145,10 @@ export default function Home(props: HomeProps): JSX.Element {
   const pasted = pastedLog(text);
   const log = pasted ?? linkLog;
   const kind = pastedKind(text);
-  const linkReady = canReadLink(kind, services) || (hosted && kind === 'majsoul' && services === null);
-  // The hosted form accepts a pasted Majsoul link while configuration loads. The read itself waits for it.
-  const majsoulDisabled = services?.majsoul_links === false;
-  const reviewHint = majsoulDisabled ? t.tenhouReviewHint : t.reviewHint;
-  const reviewNotice = notice !== null ? t[notice]
-    : kind === 'majsoul' && majsoulDisabled ? t.majsoulLogOnly : null;
+  const linkReady = canReadLink(kind, services);
   const unread = kind === 'neither' && text.trim() !== '' && (left || !stillTyped(text))
     ? (text.trim().startsWith('{') ? t.notALog : t.notALink)
-    : !hosted && kind === 'majsoul' ? t.majsoulLogOnly : null;
+    : kind === 'majsoul' ? t.majsoulLogOnly : null;
   const logSeats = log === null ? players : logPlayers(log);
   function catalog(count: Players): ModelRow[] {
     if (!desktop) return standardRows(count);
@@ -232,16 +209,12 @@ export default function Home(props: HomeProps): JSX.Element {
     if (fromPaste) {
       const source = pastedKind(value);
       if (source === 'review') void onOpenReview(value);
-      if (busy !== 'review' && (source === 'link' || (hosted && source === 'majsoul'))) void onReadLink(value);
+      if (busy !== 'review' && source === 'link') void onReadLink(value);
     }
   }
 
   async function onOpenReview(link: string): Promise<void> {
     const path = pastedReview(link)!;
-    if (hosted) {
-      props.navigate(path);
-      return;
-    }
     importing.current?.abort();
     const request = new AbortController();
     importing.current = request;
@@ -274,11 +247,7 @@ export default function Home(props: HomeProps): JSX.Element {
     setBusy('link');
     setError(null);
     try {
-      if (pastedKind(link) === 'majsoul') {
-        const configured = services ?? await human.configuration();
-        if (reading !== asked.current || !configured.majsoul_links) return;
-      }
-      const answer = await readLink(link.trim(), human.headers);
+      const answer = await readLink(link.trim(), check.headers);
       if (reading !== asked.current) return;
       // The server declares the log it read as an open object; it is the tenhou.net/6 log the link names.
       const record = answer.log as TenhouLog;
@@ -322,8 +291,8 @@ export default function Home(props: HomeProps): JSX.Element {
     let id: string;
     try {
       // The desktop asks every chosen model, each its own review; the review room shows the first it accepted.
-      id = desktop ? await askLocalReviews(list!.revision, chosen, { log, seat }, human.headers)
-        : (await askReview(log, seat, selected[0].mode!, human.headers, request.signal)).id;
+      id = desktop ? await askLocalReviews(list!.revision, chosen, { log, seat }, check.headers)
+        : (await askReview(log, seat, selected[0].mode!, check.headers, request.signal)).id;
     } catch (e) {
       if (request.signal.aborted) return;
       setError({ at: 'review', text: errorText(e) });
@@ -336,19 +305,10 @@ export default function Home(props: HomeProps): JSX.Element {
     if (!request.signal.aborted) props.navigate(`/r/${id}`);
   }
 
-  const guide = hosted && (
-    <div>
-      <p>
-        <a href="/understand" onClick={e => { e.preventDefault(); props.navigate('/understand'); }}>{t.understandLink}</a>
-      </p>
-      <p className="home-doc-date">{t.understandUpdated(UNDERSTAND_UPDATED)}</p>
-    </div>
-  );
-
   return (
     <div className="page page-home">
       <div className="riichi-home-heading">
-        <HomeHeader title={<>{t.homeTitle}<span className="beta-badge">{hosted ? t.beta : t.localEdition}</span></>} />
+        <HomeHeader title={<>{t.homeTitle}<span className="beta-badge">{t.localEdition}</span></>} />
         <PlayerSwitch players={players} onPlayers={onPlayers} />
       </div>
 
@@ -358,7 +318,6 @@ export default function Home(props: HomeProps): JSX.Element {
       </div>
 
       <section className="card-panel" hidden={tab !== 'play'}>
-        {hosted && <div className="home-doc-links">{guide}</div>}
         <label className="field">
           <span>{t.displayName}</span>
           <input type="text" value={name} maxLength={NAME_LENGTH} placeholder={t.player} spellCheck={false} onChange={e => setName(e.target.value)} />
@@ -375,33 +334,21 @@ export default function Home(props: HomeProps): JSX.Element {
           <p className="home-block-hint">{players === 4 ? t.rulesLine : t.rulesLineThree}</p>
         </div>
         <div className="link-anchor">
-          <ActionWithError error={playError ?? listError ?? (notice !== null && tab === 'play' ? t[notice] : null)}>
+          <ActionWithError error={playError ?? listError}>
             <button type="button" className="primary-button" disabled={starting || opponentRow === undefined} onClick={onPlay}>
               {starting ? t.starting : t.playStart}
             </button>
           </ActionWithError>
-          {playHuman.slot}
+          {playCheck.slot}
         </div>
-        {hosted && <TenhouDispatch players={players} east={length === 'single' ? null : length === 'east'} style={style} />}
       </section>
 
       <section className="card-panel" hidden={tab !== 'review'}>
-        {hosted && <div className="home-doc-links">{guide}</div>}
-        {hosted && (
-          <div className="notice-anchor">
-            <p className="home-block-hint review-source">
-              <span aria-hidden="true">{t.reviewHint}</span>
-              <span role="status">{reviewHint}</span>
-            </p>
-            {tab === 'review' && reviewNotice !== null && <ErrorBubble text={reviewNotice} className="health-notice" above />}
-          </div>
-        )}
         <label className="field">
           <span>{t.gameLog}</span>
-          <textarea rows={2} aria-describedby={hosted ? pasteHint : undefined} value={text} spellCheck={false} placeholder={t.logPlaceholder} onPaste={onPaste} onChange={e => onText(e.target.value)} onBlur={() => setLeft(true)} />
+          <textarea rows={2} value={text} spellCheck={false} placeholder={t.logPlaceholder} onPaste={onPaste} onChange={e => onText(e.target.value)} onBlur={() => setLeft(true)} />
         </label>
-        {hosted && <p id={pasteHint} className="home-block-hint">{t.majsoulPasteHint}</p>}
-        {/* Always in its place: usable only for a link not read yet. The human check opens under it when needed. */}
+        {/* Always in its place: usable only for a link not read yet. The check opens under it when needed. */}
         <div className="log-actions">
           {desktop && <a className="secondary-button" href="/library" onClick={e => { e.preventDefault(); props.navigate('/library'); }}>{library}</a>}
           <ActionWithError error={error?.at === 'link' ? error.text : unread}>
@@ -411,7 +358,7 @@ export default function Home(props: HomeProps): JSX.Element {
             </button>
           </ActionWithError>
           <a className="secondary-button" href={editor} onClick={e => { e.preventDefault(); props.navigate(editor); }}>{t.editorLink}</a>
-          {human.slot}
+          {check.slot}
         </div>
         <div className="field">
           <span id={seatLabel}>{t.player}</span>
@@ -427,7 +374,6 @@ export default function Home(props: HomeProps): JSX.Element {
         <div className="field">
           <ModelChoices preparing={preparing} label={t.models} rows={reviewers} chosen={reviewerChosen} onPick={row => pickReviewer(row.mode ?? rowKey(row))} disabled={busy !== null} />
         </div>
-        {hosted && <p className="home-block-hint">{t.reviewRulesLine}</p>}
         <ActionWithError error={error?.at === 'review' ? error.text : listError}>
           <button type="button" className="primary-button" disabled={log === null || seat === null || busy !== null || selected.length === 0} onClick={onReview}>
             {busy === 'review' ? t.sending : t.reviewStart}
@@ -435,9 +381,7 @@ export default function Home(props: HomeProps): JSX.Element {
         </ActionWithError>
       </section>
 
-      {hosted ? (
-        <HomeFooter navigate={props.navigate} updated={LATEST_CHANGELOG_DATE} partner={PARTNER} />
-      ) : !desktop && (
+      {!desktop && (
         <footer className="home-footer">
           <LanguagePicker />
           <ThemeCorner />

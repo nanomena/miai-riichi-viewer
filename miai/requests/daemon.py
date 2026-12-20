@@ -14,12 +14,10 @@
 # The Initial Developer of the Original Code is nanomena.
 # All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 # Reserved.
-"""The only writer. Standard library only; socket activation is required by the entry point."""
+"""The only writer of the request log. Standard library only."""
 
 from __future__ import annotations
 
-import argparse
-import asyncio
 import datetime as dt
 import gzip
 import hashlib
@@ -28,21 +26,15 @@ import math
 import os
 import queue
 import shutil
-import signal
-import socket
 import threading
-import time
-import tomllib
 from bisect import bisect_left
 from pathlib import Path
 from typing import Callable
-from urllib.parse import parse_qs, urlsplit
 
 from miai.requests.fields import ADDRESS_DAYS, DURATION_EDGES_MS, fault_function, MAX_DATAGRAM, OUR_REFUSALS, SERVICES, functions_for, project, record_functions, route_for
-from miai.requests.record import AddressIds, REQUEST_ID, SCHEMA, atomic_json, canonical, edge_record, private_output, validate_job
+from miai.requests.record import AddressIds, REQUEST_ID, SCHEMA, atomic_json, canonical, private_output, validate_job
 from miai.requests.store import RequestStore, day_of
 from miai.requests.scrub import scrub
-from miai.requests.visitors import client_of
 
 DAY = 86400
 SLOT_SECONDS = 300
@@ -71,8 +63,7 @@ def classify(record: dict) -> tuple[str, ...]:
             failures.append("499")
     if kind == "app":
         if (record["status"] is not None and record["status"] < 500
-                and record.get("error_code") in OUR_REFUSALS
-                and record.get("refused") != "normal_throttle"):
+                and record.get("error_code") in OUR_REFUSALS):
             failures.append("refused")
         if record.get("fault"):
             failures.append("fault")
@@ -546,11 +537,10 @@ class RequestLogDaemon:
             fields = ("fault", "fault_kind", "function", "place", "number")
         elif kind == "ws":
             fields = ("method", "path", "route", "room", "event", "seat", "protocol", "close_code", "closed_by",
-                      "duration_s", "messages_in", "messages_out", "error_code", "address", "ua", "client", "via_nginx")
+                      "duration_s", "messages_in", "messages_out", "error_code", "address", "ua", "via_nginx")
         else:
-            fields = ("method", "path", "status", "responded", "address", "client", "ua", "via_nginx", "handler_s", "fault", "refused",
-                      "refs.review", "refs.room", "refs.job", "refs.player", "refs.site",
-                      "human_check.result", "human_check.zone", "human_check.offset")
+            fields = ("method", "path", "status", "responded", "address", "ua", "via_nginx", "handler_s", "fault", "refused",
+                      "refs.review", "refs.room", "refs.job", "refs.player", "refs.site")
         record = project(header, common + fields)
         if kind != "app":
             return record
@@ -598,24 +588,6 @@ class RequestLogDaemon:
                 kept[path] = self.writer.blob(kept[path])
         return kept
 
-    def edge(self, raw: dict) -> None:
-        raw = edge_record(raw)
-        request_id = raw["request_id"]
-        if REQUEST_ID.fullmatch(request_id) is None:
-            self.log("malformed", reason = "invalid edge request id")
-            return
-        if request_id in self.seen_edges:
-            return
-        service = self.hosts.get(raw["host"], "unknown")
-        entry = route_for(service, raw["method"], raw["path"])
-        if not entry.logged:
-            return
-        fields = ("request_id", "host", "method", "path", "status", "address", "front", "ua", "bytes_in", "bytes_out",
-                  "request_s", "upstream_s", "upstream_connect_s", "upstream_status")
-        record = dict(project(raw, fields), v = SCHEMA, t = round(raw["t"], 3), kind = "edge", service = service,
-                      route = entry.path, args_kept = project(raw.get("args_kept", {}), entry.args), client = client_of(raw.get("ua")))
-        self._keep(record)
-
     def checkpoint(self) -> bool:
         # Never wait for compression on the socket reader. A later tick checkpoints once the queue has drained.
         if self.writer.queue.unfinished_tasks:
@@ -647,171 +619,3 @@ class RequestLogDaemon:
     def endpoint(self, after: int) -> dict:
         return dict(self.slots.changed(after), boot = self.boot, dropped = sum(self.dropped.values()), gaps = self.gaps,
                     bytes = [row for row in RequestStore(self.writer.root).bytes() if row["day"] == day_of(self.clock())])
-
-
-class NginxTail:
-    def __init__(self, path: Path, state_path: Path, *, consume: Callable[[dict], None], malformed: Callable[[], None],
-                 gap: Callable[[dict], None]) -> None:
-        self.path, self.state_path, self.consume, self.malformed, self.gap = path, state_path, consume, malformed, gap
-        state = json.loads(state_path.read_text(encoding = "utf-8")) if state_path.exists() else dict(inode = None, offset = 0)
-        self.inode, self.offset = state["inode"], state["offset"]
-
-    def poll(self) -> int:
-        read = 0
-        rotations = sorted((path for path in self.path.parent.glob(self.path.name + "*")
-                            if path != self.path and path.is_file() and not path.name.endswith((".gz", ".partial"))),
-                           key = lambda path: (path.stat().st_mtime_ns, path.name))
-        paths = rotations + ([self.path] if self.path.exists() else [])
-        matches = [index for index, path in enumerate(paths) if path.stat().st_ino == self.inode]
-        if self.inode is not None and not matches:
-            self.gap(dict(source = "nginx", inode = self.inode, offset = self.offset))
-            self.inode, self.offset = None, 0
-        for path in paths[matches[0] if matches else 0:]:
-            current = path.stat()
-            if self.inode != current.st_ino:
-                self.inode, self.offset = current.st_ino, 0
-            if current.st_size < self.offset:
-                self.gap(dict(source = "nginx", inode = self.inode, offset = self.offset))
-                self.offset = 0
-            read += self._read(path)
-        return read
-
-    def _read(self, path: Path) -> int:
-        count = 0
-        with path.open("rb") as source:
-            source.seek(self.offset)
-            while True:
-                line = source.readline()
-                if not line or not line.endswith(b"\n"):
-                    break
-                try:
-                    raw = json.loads(line)
-                    self.consume(raw)
-                except (ValueError, KeyError, TypeError, UnicodeError):
-                    self.malformed()
-                self.offset = source.tell()
-                count += 1
-        return count
-
-    def save(self) -> None:
-        atomic_json(self.state_path, dict(inode = self.inode, offset = self.offset))
-
-
-def activated_socket() -> socket.socket:
-    if int(os.environ.get("LISTEN_PID", "0")) != os.getpid() or os.environ.get("LISTEN_FDS") != "1":
-        raise RuntimeError("miai-requests requires one systemd datagram socket")
-    inherited = socket.socket(fileno = 3)
-    if inherited.family != socket.AF_UNIX or inherited.type != socket.SOCK_DGRAM:
-        raise RuntimeError("miai-requests inherited the wrong socket type")
-    inherited.setblocking(False)
-    return inherited
-
-
-async def serve_http(reader, writer, daemon: RequestLogDaemon) -> None:
-    try:
-        headers = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), timeout = 5)
-        method, target, _ = headers.split(b"\r\n", 1)[0].decode("ascii").split(" ")
-        parsed = urlsplit(target)
-        args = parse_qs(parsed.query)
-        if method != "GET":
-            status, data = 405, {"error": "GET required"}
-        elif parsed.path == "/internal/requests":
-            status, data = 200, daemon.read(int(args.get("after", ["0"])[0]), args.get("boot", [""])[0])
-        elif parsed.path == "/internal/requests/compare":
-            status, data = 200, daemon.slots.compare(**{
-                key: float(args[key][0]) for key in ("before_start", "before_end", "after_start", "after_end")})
-        else:
-            status, data = 404, {"error": "No such endpoint"}
-    except (ValueError, KeyError, UnicodeError, asyncio.TimeoutError, asyncio.IncompleteReadError, asyncio.LimitOverrunError):
-        status, data = 400, {"error": "Invalid request"}
-    try:
-        body = canonical(data)
-        writer.write(f"HTTP/1.1 {status} Response\r\nContent-Type: application/json\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n".encode("ascii") + body)
-        await writer.drain()
-    finally:
-        writer.close()
-        await writer.wait_closed()
-
-
-async def read_datagrams(loop, inherited: socket.socket, daemon: RequestLogDaemon) -> None:
-    buffer = bytearray(MAX_DATAGRAM + 1)
-    while True:
-        received = await loop.sock_recv_into(inherited, buffer)
-        daemon.ingest(bytes(memoryview(buffer)[:received]))
-
-
-async def run(daemon: RequestLogDaemon, inherited: socket.socket, tail: NginxTail, *, host: str, port: int) -> None:
-    loop = asyncio.get_running_loop()
-    tail.poll()
-    tail.save()
-    daemon.writer.close_days()
-    scrub_day = day_of(daemon.clock()) if daemon.writer.schedule_scrub() else None
-    http = await asyncio.start_server(lambda reader, writer: serve_http(reader, writer, daemon), host, port, limit = 16384)
-
-    async def maintenance():
-        nonlocal scrub_day
-        ticks = 0
-        while True:
-            await asyncio.sleep(1)
-            tail.poll()
-            tail.save()
-            while not daemon.writer.reports.empty():
-                report = daemon.writer.reports.get_nowait()
-                if report.unknown:
-                    daemon.log("malformed", reason = "unrecognised archived lines", missing = report.unknown)
-            daemon.slots.expire()
-            ticks += 1
-            if ticks % 5 == 0:
-                daemon.writer.sync()
-            if ticks % 10 == 0:
-                daemon.checkpoint()
-            if ticks % 60 == 0:
-                daemon.writer.close_days()
-                if scrub_day != day_of(daemon.clock()) and daemon.writer.schedule_scrub():
-                    scrub_day = day_of(daemon.clock())
-            if ticks % 3600 == 0:
-                over = await asyncio.to_thread(daemon.writer.over_budget)
-                if over:
-                    daemon.log("budget", max_bytes = daemon.writer.max_bytes)
-
-    # A stop (systemd's SIGTERM) ends the loops and checkpoints once more, so a restart replays no tail and every fault
-    # the watcher has not taken yet is in faults.json.
-    loop.add_signal_handler(signal.SIGTERM, asyncio.current_task().cancel)
-    try:
-        async with http:
-            await asyncio.gather(read_datagrams(loop, inherited, daemon), maintenance())
-    except asyncio.CancelledError:
-        daemon.writer.queue.join()
-        daemon.checkpoint()
-    finally:
-        daemon.writer.close()
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description = "Write the shared request log")
-    parser.add_argument("--config", type = Path, required = True)
-    parser.add_argument("--check-startup", action = "store_true")
-    args = parser.parse_args()
-    with args.config.open("rb") as source:
-        config = tomllib.load(source)["requests"]
-    try:
-        identifiers = AddressIds.read(Path(config["address_key_file"]))
-    except (RuntimeError, ValueError) as error:
-        parser.exit(1, f"{error}\n")
-    if args.check_startup:
-        return
-    import secrets
-
-    inherited = activated_socket()
-    writer = Writer(Path(config["requests_dir"]), scrub_dirs = tuple(Path(path) for path in config["scrub_dirs"]),
-                    live_files = frozenset(Path(path) for path in config["live_files"]), identifiers = identifiers, max_bytes = config["max_bytes"],
-                    free_floor = config["free_disk_bytes"], clock = time.time, free_bytes = disk_free_bytes)
-    daemon = RequestLogDaemon(writer, boot = secrets.token_hex(16), hosts = config["hosts"], clock = time.time)
-    tail = NginxTail(Path(config["nginx_log"]), writer.root / "nginx-state.json", consume = daemon.edge,
-                     malformed = lambda: daemon.log("malformed", reason = "invalid edge line"),
-                     gap = lambda fields: daemon.log("gap", missing = 1, **fields))
-    asyncio.run(run(daemon, inherited, tail, host = "127.0.0.1", port = 8041))
-
-
-if __name__ == "__main__":
-    main()

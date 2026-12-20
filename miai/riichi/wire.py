@@ -377,7 +377,7 @@ class DispatchRequest(BaseModel):
 
 @with_config(FORBID)
 class HumanCheck(TypedDict):
-    """The site's Turnstile key and the services available to the page."""
+    """The key of the host's request check, when it has one, and the services available to the page."""
 
     site_key: str | None
     majsoul_links: bool

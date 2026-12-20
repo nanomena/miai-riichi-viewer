@@ -52,7 +52,7 @@ Kind = Literal["table", "dispatch"]
 
 
 def table_promises_in(conn: sqlite3.Connection) -> dict[str, tuple[str | None, int]]:
-    """Per-address promises end with the room. Storage is charged separately at admission."""
+    """Promises end with the room. Storage is charged separately at admission."""
     rooms = RoomStore.creations_in(conn, game = "riichi", states = ("active", "closed"))
     return {code: (creation, ROOM_PLAYERS[meta["mode"]] - 1) for code, (creation, meta, _) in rooms.items()}
 

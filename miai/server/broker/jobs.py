@@ -23,7 +23,7 @@ from dataclasses import dataclass
 import json
 from pathlib import Path
 import sqlite3
-from typing import Iterable, Literal
+from typing import Literal
 
 from miai.server.broker.limits import QueueFull
 from miai.server.database import Database
@@ -100,9 +100,6 @@ class JobTable:
                     seconds REAL,
                     slow INTEGER NOT NULL CHECK (slow IN (0, 1)),
                     indexed INTEGER NOT NULL CHECK (indexed IN (0, 1))
-                );
-                CREATE TABLE IF NOT EXISTS normal_admissions (
-                    destination TEXT PRIMARY KEY, accepted_at REAL NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS job_steps (
                     id TEXT PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,
@@ -287,26 +284,6 @@ class JobTable:
         with self.connection() as database:
             rows = database.execute("SELECT * FROM jobs WHERE queue = ? AND state = 'queued' ORDER BY accepted_at, id", (queue,)).fetchall()
         return [self.record(row) for row in rows]
-
-    @staticmethod
-    def count_queued_in(database: sqlite3.Connection, ids: Iterable[str], destination: str) -> int:
-        """Count how many of ``ids`` are currently queued for ``destination``."""
-        unique = tuple(dict.fromkeys(ids))
-        if not unique:
-            return 0
-        placeholders = ','.join('?' for _ in unique)
-        return database.execute(f"""SELECT count(*) FROM jobs
-            WHERE id IN ({placeholders}) AND state = 'queued' AND final_destination = ?
-            """, (*unique, destination)).fetchone()[0]
-
-    @staticmethod
-    def reserve_normal_in(database: sqlite3.Connection, destination: str, now: float, gap: float) -> bool:
-        """Apply the destination's normal-priority spacing in the admission transaction."""
-        return bool(database.execute("""
-            INSERT INTO normal_admissions(destination, accepted_at) VALUES (?, ?)
-            ON CONFLICT(destination) DO UPDATE SET accepted_at = excluded.accepted_at
-            WHERE excluded.accepted_at - normal_admissions.accepted_at >= ?
-        """, (destination, now, gap)).rowcount)
 
     def ahead(self, target: dict, preceding_queues: tuple[str, ...], *, now: float) -> tuple[int, float]:
         """Count earlier accepted, unfinished jobs for this destination and sum their estimated remaining seconds.

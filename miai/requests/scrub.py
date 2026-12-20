@@ -14,29 +14,20 @@
 # The Initial Developer of the Original Code is nanomena.
 # All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 # Reserved.
-"""Replace old addresses in closed JSON and nginx logs, preserving every other byte."""
+"""Replace old addresses in closed JSON logs, preserving every other byte."""
 
 from __future__ import annotations
 
-import argparse
 import datetime as dt
 import gzip
 import json
-import math
 import os
-import re
-import time
-import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
 from miai.requests.fields import ADDRESS_DAYS
 from miai.requests.record import AddressIds, atomic_json, private_output
-from miai.requests.visitors import _ACCESS
 
-_IDENTIFIER = re.compile(r"[0-9a-f]{32}")
-_ERROR_TIME = re.compile(r"^(\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2}) \[")
-_ERROR_CLIENT = re.compile(r", client: ([^,]+),")
 _DECODER = json.JSONDecoder()
 
 
@@ -91,29 +82,6 @@ def parse_line(text: str, identifiers: AddressIds) -> Line | None:
                 edits += [(key_start, key_end, '"address_id"'),
                           (value_start, value_end, json.dumps(identifiers.of(address)))]
         return Line(None, tuple(edits))
-    combined = _ACCESS.match(text)
-    if combined is not None:
-        try:
-            stamp = dt.datetime.strptime(combined.group(1), "%d/%b/%Y:%H:%M:%S %z").timestamp()
-        except ValueError:
-            return None
-        end = text.index(" ")
-        address = text[:end]
-        done = _IDENTIFIER.fullmatch(address) is not None
-        return Line(stamp, () if done else ((0, end, identifiers.of(address)),))
-    error = _ERROR_TIME.match(text)
-    if error is not None:
-        try:
-            # nginx error timestamps use this machine's local time, including its historical DST rules.
-            stamp = dt.datetime.strptime(error.group(1), "%Y/%m/%d %H:%M:%S").timestamp()
-        except ValueError:
-            return None
-        client = _ERROR_CLIENT.search(text)
-        if client is None:
-            return Line(stamp)
-        address = client.group(1)
-        done = _IDENTIFIER.fullmatch(address) is not None
-        return Line(stamp, () if done else ((client.start(1), client.end(1), identifiers.of(address)),))
     return None
 
 
@@ -198,21 +166,3 @@ def scrub(directories: tuple[Path, ...], *, state_path: Path, live_files: frozen
     state_path.parent.mkdir(parents = True, exist_ok = True, mode = 0o700)
     atomic_json(state_path, state)
     return total
-
-
-def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description = "Replace old log addresses with keyed identifiers")
-    parser.add_argument("--config", required = True, type = Path)
-    parser.add_argument("--state", required = True, type = Path)
-    parser.add_argument("--dir", required = True, action = "append", type = Path)
-    args = parser.parse_args(argv)
-    with args.config.open("rb") as source:
-        config = tomllib.load(source)["requests"]
-    identifiers = AddressIds.read(Path(config["address_key_file"]))
-    result = scrub(tuple(args.dir), state_path = args.state,
-                   live_files = frozenset(Path(path) for path in config["live_files"]), identifiers = identifiers, now = time.time())
-    print(json.dumps(dict(rewritten = result.rewritten, unrecognised_lines = result.unknown)))
-
-
-if __name__ == "__main__":
-    main()

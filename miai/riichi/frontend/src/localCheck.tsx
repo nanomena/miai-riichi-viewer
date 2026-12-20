@@ -14,20 +14,23 @@
 // The Initial Developer of the Original Code is nanomena.
 // All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 // Reserved.
-// What the human check carries for the server besides its verdict (miai/riichi/server/signals.py): the browser's time
-// zone and its UTC offset in minutes, east positive, as `<zone>|<offset>` in hex, since Turnstile's cData takes only
-// letters, digits, `_` and `-`, at most 255 of them.
+import React from 'react';
+import { getHumanCheck } from './api';
+import type { HumanCheck as Services } from './generated/contract';
+import type { RequestCheck } from './requestCheck';
 
-export function clientNote(zone: string, offsetEast: number): string {
-  const text = `${zone}|${Math.round(offsetEast)}`;
-  return Array.from(new TextEncoder().encode(text), byte => byte.toString(16).padStart(2, '0')).join('').slice(0, 254);
-}
+const NO_HEADERS = async (): Promise<Record<string, string>> => ({});
 
-/** This browser's note, or undefined when it cannot say. */
-export function browserNote(): string | undefined {
-  try {
-    return clientNote(Intl.DateTimeFormat().resolvedOptions().timeZone ?? '', -new Date().getTimezoneOffset());
-  } catch {
-    return undefined;
-  }
+/** The local server's check: it asks for none, so a request carries nothing more. */
+export function useLocalCheck(): RequestCheck {
+  const [services, setServices] = React.useState<Services | null>(null);
+  const configuration = React.useCallback(async (): Promise<Services> => {
+    const read = await getHumanCheck();
+    setServices(read);
+    return read;
+  }, []);
+  React.useEffect(() => {
+    configuration().catch(() => undefined);
+  }, [configuration]);
+  return { services, configuration, headers: NO_HEADERS, slot: <></>, ready: true };
 }
