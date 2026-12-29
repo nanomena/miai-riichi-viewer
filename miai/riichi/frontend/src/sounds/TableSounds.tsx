@@ -18,7 +18,7 @@ import React from 'react';
 import type { LiveView } from '../board/live';
 import { readOutcome } from '../board/outcome';
 import type { TableState } from '../board/replay';
-import { onSoundsChanged, readSounds } from './clips';
+import { onSoundsChanged, readSounds, tablePacks } from './clips';
 import type { SoundHost } from './host';
 import { BUILT_IN, WOOD } from './packs';
 import type { Library } from './packs';
@@ -29,6 +29,7 @@ import { useLevel } from './useLevel';
 
 export interface TableSoundsProps {
   host: SoundHost;
+  code: string;
   view: LiveView;
   /** Which opening of the socket this is. */
   connection: number;
@@ -42,12 +43,13 @@ export interface TableSoundsProps {
 }
 
 /** A browser that keeps no sounds (some apps' web views) has the built-in ones alone. */
-async function tableLibrary(): Promise<Library> {
+async function tableLibrary(code: string, bots: number[]): Promise<{ sounds: Library; seats: Record<number, string> }> {
   try {
-    return await readSounds();
+    const sounds = await readSounds();
+    return { sounds, seats: await tablePacks(code, bots, sounds) };
   } catch (error) {
     console.error('Reading the kept sounds failed', error);
-    return { packs: [BUILT_IN], selected: WOOD };
+    return { sounds: { packs: [BUILT_IN], selected: WOOD, computers: [WOOD] }, seats: {} };
   }
 }
 
@@ -62,7 +64,8 @@ function yakuShown(view: LiveView, st: TableState) {
 export default function TableSounds(props: TableSoundsProps): null {
   const [player] = React.useState(() => new SoundPlayer(props.host.takes));
   const ready = React.useRef<Promise<void> | null>(null);
-  const { view } = props;
+  const { code, view } = props;
+  const [bots] = React.useState(view.miai_seats);
   const level = useLevel(props.host.level);
   const volume = React.useRef(level);
   volume.current = level;
@@ -71,8 +74,8 @@ export default function TableSounds(props: TableSoundsProps): null {
     if (!audible) return undefined;
     let active = true;
     async function load() {
-      const sounds = await tableLibrary();
-      if (active) await player.load(sounds);
+      const { sounds, seats } = await tableLibrary(code, bots);
+      if (active) await player.load(sounds, seats);
     }
     const update = () => {
       ready.current = load();
@@ -86,7 +89,7 @@ export default function TableSounds(props: TableSoundsProps): null {
       ready.current = null;
       player.close();
     };
-  }, [player, audible]);
+  }, [player, code, bots, audible]);
   const heard = React.useRef<Heard | null>(null);
   React.useEffect(() => {
     heard.current = hear(heard.current, props.connection, props.view);
@@ -115,7 +118,7 @@ export default function TableSounds(props: TableSoundsProps): null {
   React.useEffect(() => {
     if (props.prompt === null || props.prompt === offered.current) return undefined;
     offered.current = props.prompt;
-    return sound([{ action: 'prompt', after: PROMPT_AFTER }]);
+    return sound([{ action: 'prompt', seat: null, after: PROMPT_AFTER }]);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Sounds when a new decision is offered; `sound` reads only refs and the page's one player.
   }, [props.prompt]);
   return null;
