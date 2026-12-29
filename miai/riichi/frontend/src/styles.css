@@ -161,7 +161,6 @@ html.viewer-window:has(body .page) { scrollbar-gutter: auto; }
 .settings-add input::-webkit-inner-spin-button, .settings-add input::-webkit-outer-spin-button { appearance: none; margin: 0; }
 .settings-add .secondary-button { padding-inline: 12px; }
 .settings-add .close-button { margin: 0; }
-.settings-sound-roles > button { padding-inline: 4px; }
 
 /* ---------- home ---------- */
 .riichi-home-heading {
@@ -716,7 +715,7 @@ button.center-meta:hover .left { color: var(--text); }
 /* A phone's board starts at the pane's own edge. */
 .portrait .popout.sounds { left: calc(319px - 266 * var(--u)); --settings-row: calc(34 * var(--u)); --settings-line: calc(40 * var(--u)); }
 .popout.sounds :is(.settings-row, .settings-table) { font-size: var(--type-small-size); font-weight: var(--type-small-weight); }
-.popout.sounds .settings-table-body { height: calc(4 * var(--settings-line) + calc(2 * var(--u))); }
+.popout.sounds .settings-table-body { height: calc(4 * var(--settings-line) + 6px); }
 /* A mark alone in the header, without a frame and in the palette's quiet grey: pressed over 28px, its ink as far from the
    edge as the brand's dot. */
 .sound-button {

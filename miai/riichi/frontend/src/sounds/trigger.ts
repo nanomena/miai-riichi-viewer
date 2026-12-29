@@ -23,10 +23,9 @@ export const SOUND_ACTIONS = ['start', 'deal', 'draw', 'discard', 'prompt', 'rii
   'ron', 'tsumo', 'win', 'yaku', 'yakuman'] as const;
 export type SoundAction = typeof SOUND_ACTIONS[number];
 
-/** One sound, whose it is (a seat's, or null for the table's own), and how many ms after its step shows. */
+/** One sound, and how many ms after its step shows. */
 export interface Cue {
   action: SoundAction;
-  seat: number | null;
   after: number;
 }
 
@@ -49,14 +48,14 @@ function opensHand(steps: readonly TableState[], at: number): boolean {
  *  `yaku` is what a win's settlement lists. */
 export function stepCues(steps: readonly TableState[], at: number, yaku: readonly Yaku[]): Cue[] {
   const st = steps[at];
-  const own = (action: SoundAction): Cue[] => [{ action, seat: st.actor, after: 0 }];
+  const own = (action: SoundAction): Cue[] => [{ action, after: 0 }];
   switch (st.kind) {
     case 'draw': {
       if (!opensHand(steps, at)) return own('draw');
       const starts = at === 0;
       const goes = Array.from({ length: DEAL_GOES }, (_, i): Cue => (
-        { action: 'deal', seat: null, after: (starts ? DEAL_AFTER_START : 0) + i * DEAL_EVERY }));
-      return starts ? [{ action: 'start', seat: null, after: 0 }, ...goes] : goes;
+        { action: 'deal', after: (starts ? DEAL_AFTER_START : 0) + i * DEAL_EVERY }));
+      return starts ? [{ action: 'start', after: 0 }, ...goes] : goes;
     }
     case 'discard': return own(at > 0 && steps[at - 1].kind === 'riichi' ? 'riichi' : 'discard');
     case 'call':
@@ -70,8 +69,8 @@ export function stepCues(steps: readonly TableState[], at: number, yaku: readonl
     case 'declare': return st.word === 'ron' || st.word === 'tsumo' ? own(st.word) : [];
     case 'end':
       if (st.win === null) return [];
-      return [{ action: 'win', seat: null, after: 0 }, ...yaku.map((line, i): Cue => (
-        { action: i === 0 && line.han === null ? 'yakuman' : 'yaku', seat: null, after: YAKU_AFTER + i * YAKU_EVERY }))];
+      return [{ action: 'win', after: 0 }, ...yaku.map((line, i): Cue => (
+        { action: i === 0 && line.han === null ? 'yakuman' : 'yaku', after: YAKU_AFTER + i * YAKU_EVERY }))];
     default: return [];
   }
 }

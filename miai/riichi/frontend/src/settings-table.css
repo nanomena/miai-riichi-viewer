@@ -97,7 +97,7 @@
 }
 .settings-table-action > button:focus-visible { outline-offset: -2px; }
 
-/* A list of choices (the home page's models): each row one button, named at the left, chosen as the other choices
+/* A list of choices (the home page's models, the sound packs): each row one button, named at the left, chosen as the other choices
    are, the selected blue line and ground. The buttons sit the same 4px in from every side of the box and from each
    other, and the box keeps no gutter until the list scrolls, so a short list is as wide on the right as on the left. */
 .model-choices .settings-table-body {
@@ -106,7 +106,8 @@
   scrollbar-gutter: auto;
 }
 .dash-table.settings-table td.settings-table-pick { padding: 2px 0; }
-.dash-table.settings-table tr:last-child > td.settings-table-pick { box-shadow: none; }
+.model-choices .dash-table.settings-table tr:last-child > td { box-shadow: none; }
+.model-choices .settings-table-action > button { padding: 0 8px; border-radius: 4px; }
 .model-pair {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);

@@ -35,7 +35,8 @@ export async function tenhouSounds(source) {
   const { ver, se } = response ? await response.json() : JSON.parse(source.value);
   if (ver !== 1) throw new Error('Expected a Tenhou SE file');
   const base = response?.url;
-  const label = response ? new URL(base).pathname.split('/').pop() : source.name;
+  // Sites that hold a pack per character name every file alike and tell them apart by folder.
+  const label = response ? new URL(base).pathname.split('/').filter(Boolean).slice(-2).join('/') : source.name;
   const clips = new Map();
   function clip(index) {
     const link = se[index].url;
@@ -62,6 +63,8 @@ export async function tenhouSounds(source) {
   const audio = await Promise.all([...clips.values()].map(async ({ name, url }) => ({
     name, bytes: await (await download(url)).arrayBuffer(),
   })));
-  const both = Object.values(calls).some(male => male in se && male + 1 in se);
-  return { name: label || new URL(base).hostname, audio, variants: both ? variants : [variants[0]] };
+  // Most packs give both voices the same clips: that is one voice.
+  const [male, female] = variants;
+  const both = Object.keys(calls).some(action => male[action] !== female[action]);
+  return { name: label || new URL(base).hostname, audio, variants: both ? variants : [male] };
 }

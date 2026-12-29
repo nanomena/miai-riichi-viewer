@@ -30,23 +30,6 @@ export const BUILT_IN: Pack = { id: WOOD, name: '', voice: 'single', files: {} }
 
 export interface Library {
   packs: Pack[];
+  /** The pack the whole table plays, as Tenhou's one SE setting is. */
   selected: string;
-  computers: string[];
-}
-
-/** Draw in rounds without replacement. Each full round assigns every chosen pack once.
- *  Randomizing the seats also gives each bot the same chance of a repeated pack. */
-export function seatPacks(library: Library, bots: number[], draw: () => number): Record<number, string> {
-  const pool = library.computers.length ? library.computers : [library.selected];
-  if (pool.length === 1) return Object.fromEntries(bots.map(seat => [seat, pool[0]]));
-  const seats: Record<number, string> = {};
-  const waiting = [...bots];
-  const available: string[] = [];
-  while (waiting.length) {
-    if (!available.length) available.push(...pool);
-    const [seat] = waiting.splice(Math.floor(draw() * waiting.length), 1);
-    const [pack] = available.splice(Math.floor(draw() * available.length), 1);
-    seats[seat] = pack;
-  }
-  return seats;
 }

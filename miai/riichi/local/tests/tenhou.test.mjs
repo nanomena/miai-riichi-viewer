@@ -47,7 +47,7 @@ async function server(t) {
 test('SE redirect, shared clips, voice pairs, single-sided calls and every effect at its own moment', async t => {
   const { base, requests } = await server(t);
   const { name, audio, variants } = await tenhouSounds({ kind: 'link', value: base + '/redirect' });
-  assert.equal(name, 'sound.json');
+  assert.equal(name, 'tiles/sound.json');
   assert.equal(variants.length, 2);
   assert.equal(audio.length, 11);
   assert.equal(requests.length, 13);
@@ -69,6 +69,14 @@ test('one voice from a local SE file stays one pack', async t => {
   const { variants, name } = await local({ 32: { url: base + '/reach.wav' }, 36: { url: base + '/tsumo.wav' } });
   assert.equal(name, 'local.json');
   assert.deepEqual(variants, [{ riichi: 0, tsumo: 1 }]);
+});
+
+test('a pack whose two voices are the same clips is one pack', async t => {
+  const { base } = await server(t);
+  const se = Object.fromEntries([25, 27, 29, 31, 33, 35].flatMap(male =>
+    [[male, { url: `${base}/${male}.mp3` }], [male + 1, { url: `${base}/${male}.mp3` }]]));
+  const { variants } = await local(se);
+  assert.deepEqual(variants, [{ pon: 0, kan: 1, added: 1, chi: 2, riichi: 3, ron: 4, tsumo: 5 }]);
 });
 
 test('incomplete downloads and invalid SE files never return a partial result', async t => {

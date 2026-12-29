@@ -22,19 +22,16 @@ import type { Pack } from '../sounds/packs';
 
 type Import = SoundHost['read'];
 
-/** Download and decode everything before offering a voice or writing anything to the profile. */
+/** Download and decode a whole pack, then keep it. The list outside picks the pack that plays. */
 export function SoundImport(props: {
   read: Import;
-  save: (packs: Pack[], selected: string) => Promise<void>;
+  save: (packs: Pack[]) => Promise<void>;
   close: () => void;
 }) {
   const t = useStrings(strings);
   const dialog = React.useRef<HTMLDialogElement>(null);
   const file = React.useRef<HTMLInputElement>(null);
   const [link, setLink] = React.useState('');
-  const [name, setName] = React.useState('');
-  const [packs, setPacks] = React.useState<Pack[]>([]);
-  const [choice, setChoice] = React.useState(0);
   const [busy, setBusy] = React.useState(false);
   const [message, setMessage] = React.useState('');
   React.useLayoutEffect(() => {
@@ -43,73 +40,56 @@ export function SoundImport(props: {
     return () => modal.close();
   }, []);
 
-  async function read(local: File | null) {
+  async function read(local: File | null): Promise<Pack[]> {
+    const source: Parameters<Import>[0] = local
+      ? { kind: 'file', value: await local.text(), name: local.name }
+      : { kind: 'link', value: link.trim() };
+    const { name, audio, variants } = await props.read(source);
+    const files = audio.map(part => ({ name: part.name, data: new Blob([part.bytes]) }));
+    const context = new OfflineAudioContext(1, 1, 48000);
+    await Promise.all(audio.map(part => context.decodeAudioData(part.bytes)));
+    return variants.map((actions, i) => ({
+      id: crypto.randomUUID(), name: name.replace(/\.json$/i, ''), voice: variants.length === 1 ? 'single' : i === 0 ? 'male' : 'female',
+      files: Object.fromEntries(Object.entries(actions).map(([action, id]) => [action, files[id]])),
+    }));
+  }
+
+  async function importFrom(local: File | null) {
     setBusy(true);
     setMessage('');
+    let failure = t.soundImportFailed;
     try {
-      const source: Parameters<Import>[0] = local
-        ? { kind: 'file', value: await local.text(), name: local.name }
-        : { kind: 'link', value: link.trim() };
-      const { name, audio, variants } = await props.read(source);
+      const packs = await read(local);
+      // Closed meanwhile: nothing is kept.
       if (!dialog.current) return;
-      const files = audio.map(part => ({ name: part.name, data: new Blob([part.bytes]) }));
-      const context = new OfflineAudioContext(1, 1, 48000);
-      await Promise.all(audio.map(part => context.decodeAudioData(part.bytes)));
-      if (!dialog.current) return;
-      setName(name.replace(/\.json$/i, ''));
-      setPacks(variants.map((actions, i) => ({
-        id: crypto.randomUUID(), name, voice: variants.length === 1 ? 'single' : i === 0 ? 'male' : 'female',
-        files: Object.fromEntries(Object.entries(actions).map(([action, id]) => [action, files[id]])),
-      })));
-    } catch {
-      setMessage(t.soundImportFailed);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function save() {
-    setBusy(true);
-    try {
-      await props.save(packs.map(pack => ({ ...pack, name })), packs[choice].id);
+      failure = t.soundSaveFailed;
+      await props.save(packs);
       props.close();
     } catch {
-      setMessage(t.soundSaveFailed);
+      setMessage(failure);
       setBusy(false);
     }
   }
 
-  const ready = packs.length !== 0;
   return (
     <dialog className="viewer-import sound-import" ref={dialog} aria-label={t.soundImport} onCancel={props.close}>
-      <form className="card-panel" onSubmit={e => { e.preventDefault(); void (ready ? save() : read(null)); }}>
-        {ready ? <>
-          <label className="field">
-            <span>{t.soundPack}</span>
-            <input autoFocus value={name} disabled={busy} onChange={e => setName(e.target.value)} />
-          </label>
-          {packs.length === 2 && <div className="field"><span>{t.soundMyVoice}</span>
-            <div className="choices" role="group" aria-label={t.soundMyVoice}>
-              {[t.soundMale, t.soundFemale].map((label, i) =>
-                <button type="button" key={label} disabled={busy} aria-pressed={choice === i} onClick={() => setChoice(i)}>{label}</button>)}
-            </div>
-          </div>}
-        </> : <label className="field">
+      <form className="card-panel" onSubmit={e => { e.preventDefault(); void importFrom(null); }}>
+        <label className="field">
           <span>{t.soundLink}</span>
           <input type="url" autoFocus spellCheck={false} placeholder="https://…/sample.json"
             value={link} disabled={busy} onChange={e => setLink(e.target.value)} />
-        </label>}
+        </label>
         <input ref={file} type="file" accept=".json,application/json" hidden onChange={e => {
           const chosen = e.target.files?.[0];
           e.target.value = '';
-          if (chosen) void read(chosen);
+          if (chosen) void importFrom(chosen);
         }} />
         <div className="settings-actions">
-          <button type="button" className="secondary-button" disabled={ready && busy} onClick={props.close}>{t.cancel}</button>
-          {!ready && <button type="button" className="secondary-button" disabled={busy}
-            onClick={() => file.current?.click()}>{t.soundOpenFile}</button>}
-          <button type="submit" className="primary-button" disabled={busy || (!ready && !link.trim())}>
-            {ready ? t.soundApply : busy ? t.readingLink : t.readLink}
+          <button type="button" className="secondary-button" onClick={props.close}>{t.cancel}</button>
+          <button type="button" className="secondary-button" disabled={busy}
+            onClick={() => file.current?.click()}>{t.soundOpenFile}</button>
+          <button type="submit" className="primary-button" disabled={busy || !link.trim()}>
+            {busy ? t.readingLink : t.soundAdd}
           </button>
         </div>
       </form>

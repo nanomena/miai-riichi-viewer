@@ -2,6 +2,10 @@
 title: Changelog
 ---
 
+## 2026-12-29 — One sound pack for the table
+
+- A Tenhou sound pack now works as it does on Tenhou: import it, then pick it in the list, and the whole table plays it.
+
 ## 2026-12-25 — Riichi City
 
 - Paste the log ID that Riichi City copies to review the game. The seat it was shared from is chosen for you.
