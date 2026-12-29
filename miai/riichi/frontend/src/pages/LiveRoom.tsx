@@ -423,7 +423,7 @@ export function LiveTable(props: LiveTableProps): JSX.Element {
       </div>
       <div className="live-said" aria-live="polite"><span key={said.n}>{said.text}</span></div>
       {props.code !== null && view !== null && (
-        <React.Suspense fallback={null}><TableSounds key={props.code} host={props.sounds} view={view} connection={props.connection} steps={steps} at={at} left={shown !== null && shown > last} prompt={prompt} /></React.Suspense>
+        <React.Suspense fallback={null}><TableSounds key={props.code} host={props.sounds} code={props.code} view={view} connection={props.connection} steps={steps} at={at} left={shown !== null && shown > last} prompt={prompt} /></React.Suspense>
       )}
     </div>
   );

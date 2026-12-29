@@ -22,7 +22,7 @@ import type { Pack } from '../sounds/packs';
 
 type Import = SoundHost['read'];
 
-/** Download and decode a whole pack, then keep it. The list outside picks the pack that plays. */
+/** Download and decode a whole pack, then keep it. The list outside gives packs to the player and the bots. */
 export function SoundImport(props: {
   read: Import;
   save: (packs: Pack[]) => Promise<void>;
@@ -48,8 +48,10 @@ export function SoundImport(props: {
     const files = audio.map(part => ({ name: part.name, data: new Blob([part.bytes]) }));
     const context = new OfflineAudioContext(1, 1, 48000);
     await Promise.all(audio.map(part => context.decodeAudioData(part.bytes)));
+    // The store reads packs by id, so the list keeps the order they came in.
+    const at = Date.now();
     return variants.map((actions, i) => ({
-      id: crypto.randomUUID(), name: name.replace(/\.json$/i, ''), voice: variants.length === 1 ? 'single' : i === 0 ? 'male' : 'female',
+      id: `pack-${at}-${i}-${crypto.randomUUID()}`, name: name.replace(/\.json$/i, ''), voice: variants.length === 1 ? 'single' : i === 0 ? 'male' : 'female',
       files: Object.fromEntries(Object.entries(actions).map(([action, id]) => [action, files[id]])),
     }));
   }

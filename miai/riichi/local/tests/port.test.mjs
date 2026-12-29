@@ -86,6 +86,8 @@ test('portable windows retain the installed origin while only the child receives
       const pon = { name: 'pon.wav', data: new Blob(['clip']) };
       await window.sounds.importPacks([{ id: 'custom', name: 'test', voice: 'single', files: { pon } }]);
       await window.sounds.selectPack('custom');
+      await window.sounds.setComputerPack('custom', true);
+      await window.sounds.renamePack('custom', 'renamed');
     });
   } finally {
     await old.close();
@@ -124,13 +126,13 @@ test('portable windows retain the installed origin while only the child receives
       await child.waitForURL(origin + '/?edit');
       await child.addScriptTag({ content: stores });
       const stored = await child.evaluate(async () => {
-        const { packs, selected } = await window.sounds.readSounds();
+        const { packs, selected, computers } = await window.sounds.readSounds();
         const pack = packs.find(item => item.id === selected);
         const volume = window.sounds.storedLevel();
         window.sounds.storeLevel(volume + 1);
-        return [volume, await pack.files.pon.data.text()];
+        return [volume, pack.name, computers, await pack.files.pon.data.text()];
       });
-      assert.deepEqual(stored, [level, 'clip']);
+      assert.deepEqual(stored, [level, 'renamed', ['', 'custom'], 'clip']);
       const reply = await child.evaluate(() => new Promise((resolve, reject) => {
         const ws = new WebSocket('/ws/rooms/test');
         ws.onopen = () => ws.send(JSON.stringify({ type: 'hello' }));

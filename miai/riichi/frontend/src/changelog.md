@@ -2,9 +2,10 @@
 title: Changelog
 ---
 
-## 2026-12-29 — One sound pack for the table
+## 2026-12-29 — Importing sound packs
 
-- A Tenhou sound pack now works as it does on Tenhou: import it, then pick it in the list, and the whole table plays it.
+- Importing a Tenhou sound pack is one step. Then choose in the list whether you or the bots play it.
+- Listen to any pack from the list, and rename the ones you imported.
 
 ## 2026-12-25 — Riichi City
 
