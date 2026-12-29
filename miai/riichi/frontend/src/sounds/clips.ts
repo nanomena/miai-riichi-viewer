@@ -15,13 +15,13 @@
 // All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 // Reserved.
 import { readLevel } from './levels.js';
-import { BUILT_IN, seatPacks, WOOD } from './packs.js';
+import { BUILT_IN, WOOD } from './packs.js';
 import type { Library, Pack } from './packs.js';
 
 const LEVEL_KEY = 'miai.sounds.volume';
 const DATABASE = 'miai-sounds';
 const CHANNEL = 'miai-sounds';
-const STORES = ['packs', 'settings', 'tables'];
+const STORES = ['packs', 'settings'];
 
 // An app's web view may give the page no storage (`localStorage` is null) or refuse writes: there is then no
 // level, and one set lasts as long as the page.
@@ -71,7 +71,6 @@ async function transact<T>(mode: IDBTransactionMode, run: (tx: IDBTransaction) =
     const db = opening.result;
     db.createObjectStore('packs', { keyPath: 'id' });
     db.createObjectStore('settings');
-    db.createObjectStore('tables');
   };
   const database = await answer(opening);
   try {
@@ -89,13 +88,13 @@ async function transact<T>(mode: IDBTransactionMode, run: (tx: IDBTransaction) =
 
 export function readSounds(): Promise<Library> {
   return transact('readonly', async tx => {
-    const [packs, selected, computers] = await Promise.all([
+    const [packs, selected] = await Promise.all([
       answer<Pack[]>(tx.objectStore('packs').getAll()),
       answer(tx.objectStore('settings').get('selected')),
-      computerPacks(tx.objectStore('settings')),
     ]);
+    packs.sort((a, b) => a.name.localeCompare(b.name) || b.voice.localeCompare(a.voice));
     packs.unshift(BUILT_IN);
-    return { packs, selected: selected ?? WOOD, computers };
+    return { packs, selected: selected ?? WOOD };
   });
 }
 
@@ -106,11 +105,10 @@ async function change(run: (tx: IDBTransaction) => void | Promise<void>): Promis
   channel.close();
 }
 
-/** Commit the whole decoded manifest and the chosen voice together. */
-export function importPacks(packs: Pack[], selected: string): Promise<void> {
+/** Commit the whole decoded manifest together. */
+export function importPacks(packs: Pack[]): Promise<void> {
   return change(tx => {
     for (const pack of packs) tx.objectStore('packs').add(pack);
-    tx.objectStore('settings').put(selected, 'selected');
   });
 }
 
@@ -118,42 +116,12 @@ export function selectPack(id: string): Promise<void> {
   return change(tx => { tx.objectStore('settings').put(id, 'selected'); });
 }
 
-async function computerPacks(settings: IDBObjectStore): Promise<string[]> {
-  return (await answer<string[] | undefined>(settings.get('computers'))) ?? [WOOD];
-}
-
-async function updateComputerPack(settings: IDBObjectStore, id: string, included: boolean): Promise<void> {
-  const ids = new Set(await computerPacks(settings));
-  if (included) ids.add(id);
-  else ids.delete(id);
-  settings.put([...ids], 'computers');
-}
-
-export function setComputerPack(id: string, included: boolean): Promise<void> {
-  return change(tx => updateComputerPack(tx.objectStore('settings'), id, included));
-}
-
 export function removePack(id: string): Promise<void> {
   return change(async tx => {
     const settings = tx.objectStore('settings');
     const selected = await answer(settings.get('selected'));
     tx.objectStore('packs').delete(id);
-    await updateComputerPack(settings, id, false);
     if (id === selected) settings.put(WOOD, 'selected');
-  });
-}
-
-/** A table code owns one draw from each choice of computer packs, including when two windows open the same table
- *  together: a pack added at the table is drawn from at once. */
-export function tablePacks(code: string, bots: number[], library: Library): Promise<Record<number, string>> {
-  return transact('readwrite', async tx => {
-    const store = tx.objectStore('tables');
-    const key = [code, ...(library.computers.length ? library.computers : [library.selected])];
-    const existing = await answer(store.get(key));
-    if (existing) return existing;
-    const seats = seatPacks(library, bots, Math.random);
-    store.add(seats, key);
-    return seats;
   });
 }
 

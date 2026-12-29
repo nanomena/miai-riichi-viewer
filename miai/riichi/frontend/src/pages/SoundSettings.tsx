@@ -21,18 +21,19 @@ import { SettingsTable } from '../settingsTable';
 import { SoundImport } from './SoundImport';
 import { BUILT_IN, WOOD } from '../sounds/packs';
 import type { Library, Pack } from '../sounds/packs';
-import { importPacks, onSoundsChanged, readSounds, removePack, selectPack, setComputerPack, storeLevel } from '../sounds/clips';
+import { importPacks, onSoundsChanged, readSounds, removePack, selectPack, storeLevel } from '../sounds/clips';
 import type { SoundHost } from '../sounds/host';
 import { useLevel } from '../sounds/useLevel';
 
 /** The volume and the sound packs, under the heading of the settings block or the table's window that holds them.
- *  Choose one pack for yourself and a pool for computer seats. With only the built-in
- *  sounds the assignments are implicit. Import stays in the list's last row. */
+ *  The pack picked plays for the whole table. Import stays in the list's last row. */
 export default function SoundSettings(props: { host: SoundHost }): JSX.Element {
   const t = useStrings(strings);
   const level = useLevel(props.host.level);
   const [sounds, setSounds] = React.useState<Library | null>(null);
   const [importing, setImporting] = React.useState(false);
+  const [added, setAdded] = React.useState<string | null>(null);
+  const addedRow = React.useRef<HTMLTableRowElement>(null);
   const [saving, setSaving] = React.useState(false);
   const [failure, setFailure] = React.useState<string | null>(null);
   const label = (p: Pack) => p.id === WOOD ? t.soundDefault
@@ -54,6 +55,18 @@ export default function SoundSettings(props: { host: SoundHost }): JSX.Element {
     return () => { generation++; stop(); };
   }, [t]);
 
+  // A pack just imported comes into view once, to be picked.
+  React.useEffect(() => {
+    if (addedRow.current === null) return;
+    addedRow.current.scrollIntoView({ block: 'nearest' });
+    setAdded(null);
+  }, [added, sounds]);
+
+  async function add(imported: Pack[]) {
+    await importPacks(imported);
+    setAdded(imported[0].id);
+  }
+
   async function save(request: Promise<void>) {
     setFailure(null);
     setSaving(true);
@@ -68,44 +81,40 @@ export default function SoundSettings(props: { host: SoundHost }): JSX.Element {
 
   const busy = sounds === null || saving;
   const packs = sounds?.packs ?? [BUILT_IN];
-  const several = packs.length > 1;
   return (
     <>
-      {importing && <SoundImport read={props.host.read} save={importPacks} close={() => setImporting(false)} />}
+      {importing && <SoundImport read={props.host.read} save={add} close={() => setImporting(false)} />}
       <label className="settings-row settings-volume">
         <span>{t.soundVolume}</span>
         <input type="range" min={0} max={100} step={1} value={level}
           onChange={event => storeLevel(event.target.valueAsNumber)} />
         <output className="settings-value">{level}</output>
       </label>
-      <SettingsTable rows={Math.min(5, packs.length + 1)} error={failure} widths={[null, '128px', '40px']} head={null}>
-        {packs.map(p => {
-          const name = label(p);
-          const mine = sounds?.selected === p.id;
-          const bots = sounds?.computers.includes(p.id) ?? false;
-          return (
-            <tr key={p.id}>
-              <td title={name}>{name}</td>
-              <td>
-                {several && (
-                  <div className="choices settings-sound-roles" role="group" aria-label={name}>
-                    <button type="button" aria-pressed={mine} disabled={busy} onClick={() => { if (!mine) void save(selectPack(p.id)); }}>{t.soundMine}</button>
-                    <button type="button" aria-pressed={bots} disabled={busy} onClick={() => void save(setComputerPack(p.id, !bots))}>{t.soundBots}</button>
-                  </div>
+      <div className="model-choices" role="group" aria-label={t.soundPack}>
+        <SettingsTable rows={Math.min(5, packs.length + 1)} error={failure} widths={[null, '40px']} head={null}>
+          {packs.map(p => {
+            const name = label(p);
+            const chosen = sounds?.selected === p.id;
+            return (
+              <tr key={p.id} ref={p.id === added ? addedRow : undefined}>
+                <td className="settings-table-pick" colSpan={p.id === WOOD ? 2 : 1}>
+                  <button type="button" title={name} aria-pressed={chosen} disabled={busy} onClick={() => { if (!chosen) void save(selectPack(p.id)); }}>{name}</button>
+                </td>
+                {p.id !== WOOD && (
+                  <td>
+                    <CloseButton label={`${t.soundRemove} · ${name}`} onClick={() => { if (!busy) void save(removePack(p.id)); }} />
+                  </td>
                 )}
-              </td>
-              <td>
-                {p.id !== WOOD && <CloseButton label={`${t.soundRemove} · ${name}`} onClick={() => { if (!busy) void save(removePack(p.id)); }} />}
-              </td>
-            </tr>
-          );
-        })}
-        <tr>
-          <td colSpan={3} className="settings-table-action">
-            <button type="button" disabled={busy} onClick={() => { setFailure(null); setImporting(true); }}>{t.soundImport}</button>
-          </td>
-        </tr>
-      </SettingsTable>
+              </tr>
+            );
+          })}
+          <tr>
+            <td colSpan={2} className="settings-table-action">
+              <button type="button" disabled={busy} onClick={() => { setFailure(null); setImporting(true); }}>{t.soundImport}</button>
+            </td>
+          </tr>
+        </SettingsTable>
+      </div>
     </>
   );
 }

@@ -84,7 +84,8 @@ test('portable windows retain the installed origin while only the child receives
       window.seats.persist('test', { seat: '0', token: 'fixture' });
       window.sounds.storeLevel(42);
       const pon = { name: 'pon.wav', data: new Blob(['clip']) };
-      await window.sounds.importPacks([{ id: 'custom', name: 'test', voice: 'single', files: { pon } }], 'custom');
+      await window.sounds.importPacks([{ id: 'custom', name: 'test', voice: 'single', files: { pon } }]);
+      await window.sounds.selectPack('custom');
     });
   } finally {
     await old.close();

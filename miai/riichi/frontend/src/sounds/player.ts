@@ -31,9 +31,7 @@ export class SoundPlayer {
   private context: AudioContext | null = null;
   private wood = new Map<WoodSound, AudioBuffer[]>();
   private takes = new Map<WoodSound, number>();
-  private clips = new Map<string, Map<SoundAction, AudioBuffer>>();
-  private selected = '';
-  private seats: Record<number, string> = {};
+  private clips = new Map<SoundAction, AudioBuffer>();
   private loads = 0;
 
   constructor(private readonly files: SoundHost['takes']) {}
@@ -52,24 +50,20 @@ export class SoundPlayer {
     if (this.context !== null && this.context.state !== 'running') this.context.resume().catch(() => undefined);
   };
 
-  /** Decode the short built-in takes once per window, then only the packs used here. */
-  async load(sounds: Library, seats: Record<number, string>): Promise<void> {
+  /** Decode the short built-in takes once per window, then only the selected pack. */
+  async load(sounds: Library): Promise<void> {
     const load = ++this.loads;
     const context = this.audio();
-    const clips = new Map<string, Map<SoundAction, AudioBuffer>>();
+    const clips = new Map<SoundAction, AudioBuffer>();
     const decoded = new Map<Blob, Promise<AudioBuffer>>();
-    const ids = new Set([sounds.selected, ...Object.values(seats)]);
-    await Promise.all(sounds.packs.filter(pack => ids.has(pack.id)).map(async pack => {
-      const buffers = new Map<SoundAction, AudioBuffer>();
-      clips.set(pack.id, buffers);
-      for (const action of SOUND_ACTIONS) {
-        const file = pack.files[action];
-        if (!file) continue;
-        const data = decoded.get(file.data) ?? file.data.arrayBuffer().then(bytes => context.decodeAudioData(bytes));
-        decoded.set(file.data, data);
-        buffers.set(action, await data);
-      }
-    }));
+    const { files } = sounds.packs.find(pack => pack.id === sounds.selected)!;
+    for (const action of SOUND_ACTIONS) {
+      const file = files[action];
+      if (!file) continue;
+      const data = decoded.get(file.data) ?? file.data.arrayBuffer().then(bytes => context.decodeAudioData(bytes));
+      decoded.set(file.data, data);
+      clips.set(action, await data);
+    }
     if (!this.wood.size) {
       const wood = new Map<WoodSound, AudioBuffer[]>();
       await Promise.all(WOOD_SOUNDS.map(async sound => {
@@ -80,8 +74,6 @@ export class SoundPlayer {
     }
     if (load !== this.loads) return;
     this.clips = clips;
-    this.selected = sounds.selected;
-    this.seats = seats;
   }
 
   /** Plays a step's sounds, each at its time, and returns what takes back those not begun yet. A sound started on
@@ -97,12 +89,11 @@ export class SoundPlayer {
     };
   }
 
-  private start(context: AudioContext, { action, seat }: Cue, level: number, at: number): AudioBufferSourceNode {
+  private start(context: AudioContext, { action }: Cue, level: number, at: number): AudioBufferSourceNode {
     const out = context.createGain();
     out.gain.value = soundGain(level);
     out.connect(context.destination);
-    const pack = seat === null ? this.selected : this.seats[seat] ?? this.selected;
-    let clip = this.clips.get(pack)?.get(action);
+    let clip = this.clips.get(action);
     if (!clip) {
       const voice = VOICES[action];
       const takes = this.wood.get(voice)!;
