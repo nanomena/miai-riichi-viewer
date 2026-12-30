@@ -34,7 +34,7 @@ import { placeNames, tableNames } from '../board/live';
 import { useNamesShown } from '../seatNames';
 import { NewTabMark } from '../newTab';
 import { HoldButton } from './HoldButton';
-import { ModelSwitch } from './ModelSwitch';
+import { ModelSwitch, useReviewModels } from './ModelSwitch';
 import { oddsAt, useModelPreview } from './models';
 import type { ModelReviews } from './models';
 
@@ -181,6 +181,7 @@ export function RoomView(props: RoomViewProps): JSX.Element {
   const t = useStrings(strings);
   // Identity comes from the review, including inherited seats in an edited game.
   const { shown: displayed, preview } = useModelPreview(props.models);
+  const versions = useReviewModels(props.models.choices);
   const { seating, current: shown } = displayed!;
   const external = shown.external;
   const read = React.useMemo(() => readReview(shown.review), [shown.review]);
@@ -363,7 +364,7 @@ export function RoomView(props: RoomViewProps): JSX.Element {
       <div className="game-table">
         <GamePaneHeader
           brand={t.brand}
-          connected
+          connected={versions.connected}
           onHome={props.onHome}
           links={[
             // The game's length first, where a game's own header has it, then the style it was read in.
@@ -479,7 +480,7 @@ export function RoomView(props: RoomViewProps): JSX.Element {
                 onFire={belief => props.branching && branch(props.branching.simulate, belief)} />
               <BranchButton label={t.navTakeOver} hint={t.takeOverHint(st.players - 1)} disabled={!branchable}
                 onFire={belief => props.branching && branch(props.branching.takeOver, belief)} />
-              <ModelSwitch at={ui.shown.decision ? at.attack?.at ?? null : null} editorOffers={null} models={props.models} onPreview={preview} />
+              <ModelSwitch versions={versions} at={ui.shown.decision ? at.attack?.at ?? null : null} editorOffers={null} models={props.models} onPreview={preview} />
               {/* Editing runs nothing on the server, so it opens on a click. */}
               <Tipped hint={t.editFromHint}>
                 <button type="button" className="action-btn"

@@ -14,14 +14,18 @@
 // The Initial Developer of the Original Code is nanomena.
 // All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 // Reserved.
+import { answer, database } from '../storage.js';
 import { readLevel } from './levels.js';
 import { BUILT_IN, seatPacks, WOOD } from './packs.js';
 import type { Library, Pack } from './packs.js';
 
 const LEVEL_KEY = 'miai.sounds.volume';
-const DATABASE = 'miai-sounds';
 const CHANNEL = 'miai-sounds';
-const STORES = ['packs', 'settings', 'tables'];
+const transact = database('miai-sounds', 2, ['packs', 'settings', 'tables'], db => {
+  db.createObjectStore('packs', { keyPath: 'id' });
+  db.createObjectStore('settings');
+  db.createObjectStore('tables');
+});
 
 // An app's web view may give the page no storage (`localStorage` is null) or refuse writes: there is then no
 // level, and one set lasts as long as the page.
@@ -56,35 +60,6 @@ export function onLevelChanged(listener: () => void): () => void {
     levelListeners.delete(listener);
     window.removeEventListener('storage', listener);
   };
-}
-
-function answer<T>(request: IDBRequest<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-}
-
-async function transact<T>(mode: IDBTransactionMode, run: (tx: IDBTransaction) => Promise<T>): Promise<T> {
-  const opening = indexedDB.open(DATABASE, 2);
-  opening.onupgradeneeded = () => {
-    const db = opening.result;
-    db.createObjectStore('packs', { keyPath: 'id' });
-    db.createObjectStore('settings');
-    db.createObjectStore('tables');
-  };
-  const database = await answer(opening);
-  try {
-    const tx = database.transaction(STORES, mode);
-    const done = new Promise<void>((resolve, reject) => {
-      tx.oncomplete = () => resolve();
-      tx.onabort = () => reject(tx.error);
-    });
-    const [result] = await Promise.all([run(tx), done]);
-    return result;
-  } finally {
-    database.close();
-  }
 }
 
 export function readSounds(): Promise<Library> {
