@@ -22,6 +22,7 @@ import {
   GamePaneHeader,
   PanelBoundary,
   createSessionStore,
+  getProtocolIdentity,
   lazyComponent,
   useErrorText,
   useHoldToPeek,
@@ -34,6 +35,7 @@ import {
 import { Board, TableButtons } from '../board/Board';
 import type { LivePlay, TableButton } from '../board/Board';
 import { findTable, leaveRoom, reviewRoom, roomLog } from '../api';
+import { forgetTable, tableMemory } from '../offline';
 import { desktop } from '../desktop';
 import { leaveHeldTables } from '../board/heldTables';
 import { NewTabMark } from '../newTab';
@@ -58,9 +60,14 @@ const SoundSettings = lazyComponent(() => import('./SoundSettings'));
  * (left idle) answers room_not_found, and its seat is cleared then. */
 export const liveSessions = createSessionStore('riichi:');
 
+function forget(code: string): void {
+  playMemory.forget(code);
+  if (!desktop) void forgetTable(code).catch(() => undefined);
+}
+
 /** Before this browser opens a table, it gives up the ones it holds: a new table ends its unfinished ones. */
 export function leaveTables(): Promise<void> {
-  return leaveHeldTables(liveSessions, leaveRoom, code => playMemory.forget(code));
+  return leaveHeldTables(liveSessions, leaveRoom, forget);
 }
 
 
@@ -78,7 +85,16 @@ export default function LiveRoom(props: LiveRoomProps): JSX.Element {
   const errorText = useErrorText();
   const tilesReady = useTilesReady();
   const [stored] = React.useState(() => liveSessions.load(props.code));
-  const [view, setView] = React.useState<LiveView | null>(null);
+  const [memory] = React.useState(() => !desktop && stored && crypto.subtle
+    ? tableMemory(getProtocolIdentity(), props.code, stored) : null);
+  const [saved, setSaved] = React.useState<LiveView | null>(null);
+  const [current, setCurrent] = React.useState<LiveView | null>(null);
+  React.useEffect(() => {
+    if (!memory) return;
+    let active = true;
+    void memory.read().then(view => { if (active) setSaved(view); });
+    return () => { active = false; };
+  }, [memory]);
   // The table's last refusal of one of the viewer's moves: the table frees that decision, and says why where it can.
   const [refusal, setRefusal] = React.useState<MoveRefusal | null>(null);
   // Without a seat in this browser, whether the table is there at all: 'asking' while the server is asked, then
@@ -94,15 +110,19 @@ export default function LiveRoom(props: LiveRoomProps): JSX.Element {
     code: props.code,
     token: stored?.token ?? null,
     onMessage: msg => {
-      if (msg.type === 'state') setView(msg.view);
-      else if (msg.type === 'error' && 'decision_key' in msg) setRefusal(msg);
+      if (msg.type === 'state') {
+        setCurrent(msg.view);
+        if (memory) void memory.keep(msg.revision, msg.view).catch(() => undefined);
+      } else if (msg.type === 'error' && 'decision_key' in msg) setRefusal(msg);
     },
     onEnded: () => {
       liveSessions.clear(props.code);
-      playMemory.forget(props.code);
+      forget(props.code);
     },
   });
 
+  // Never pair a cached view with a fresh submission ID. The first server reply supersedes it.
+  const view = connection.opens === 0 ? saved : current;
   const home = () => props.navigate('/');
   const actions: LiveActions = {
     send: (move, decisionKey, submission) => connection.send({ type: 'action', action: move, decision_key: decisionKey, submission }),
@@ -183,7 +203,8 @@ export function LiveTable(props: LiveTableProps): JSX.Element {
   // The decision a move went out for, by its key (the view's turn): its options stay off until the server answers with
   // the next one, refuses the move, or the connection it went out on is gone, when the same decision coming back means
   // the move was lost.
-  const decisionKey = view === null ? null : String(view.turn);
+  const preview = props.code !== null && props.connection === 0;
+  const decisionKey = view === null || preview ? null : String(view.turn);
   const sent = usePendingAction<SentMove, LiveMove>(decisionKey, props.connection, props.operation, actions.send);
   const refusal = props.refusal;
   React.useEffect(() => {
@@ -218,7 +239,7 @@ export function LiveTable(props: LiveTableProps): JSX.Element {
   // The decision on the table, when the viewer is to answer one: caught up with the game, and not answered yet.
   const at = shown === null ? -1 : Math.min(shown, last);
   const settling = at >= 0 && ['end', 'nagashi'].includes(steps[at].kind);
-  const options = view !== null && shown !== null && shown >= last && !sent.pending && !settling ? view.options : NO_OPTIONS;
+  const options = !preview && view !== null && shown !== null && shown >= last && !sent.pending && !settling ? view.options : NO_OPTIONS;
   const arming = view !== null && options.length > 0 && atDecision(riichiAt, view.turn, props.connection);
   const board = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
@@ -232,7 +253,7 @@ export function LiveTable(props: LiveTableProps): JSX.Element {
     window.addEventListener('keydown', back);
     return () => window.removeEventListener('keydown', back);
   }, [arming]);
-  const final = at >= 0 && steps[at].kind === 'final';
+  const final = !preview && at >= 0 && steps[at].kind === 'final';
   React.useEffect(() => {
     if (final && props.hold === undefined) actions.sawFinal();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Notes the final standings once they show; actions is rebuilt every render, and re-running would write this browser's memory each time.
@@ -338,7 +359,7 @@ export function LiveTable(props: LiveTableProps): JSX.Element {
     };
     const toggle = (key: keyof TableSwitches, label: string): JSX.Element => (
       <label className="od-switch">
-        <input type="checkbox" checked={switches[key]} onChange={e => turnSwitch(key, e.target.checked)} />
+        <input type="checkbox" disabled={preview} checked={switches[key]} onChange={e => turnSwitch(key, e.target.checked)} />
         <span className="hand-sort-switch" aria-hidden="true" />
         <span>{label}</span>
       </label>
@@ -362,10 +383,10 @@ export function LiveTable(props: LiveTableProps): JSX.Element {
         {framed && st.kind === 'end' && st.word === 'draw' && <PanelBoundary name="draw panel" shows={at}><DrawPanel review={record} state={st} viewer={view.seat} /></PanelBoundary>}
         {framed && st.kind === 'nagashi' && <PanelBoundary name="nagashi panel" shows={at}><NagashiPanel review={record} state={st} viewer={view.seat} /></PanelBoundary>}
         {framed && st.kind === 'final' && <PanelBoundary name="final panel" shows={at}><FinalPanel review={record} state={st} viewer={view.seat} /></PanelBoundary>}
-        {ending && shown <= last && (shown < last || view.waiting) && (
+        {ending && shown <= last && (shown < last || (!preview && view.waiting)) && (
           <SlotButtons portrait={props.portrait} note={refused} buttons={[{ key: 'next', label: t.nextHand, primary: true, onClick: goOn }]} />
         )}
-        {st.kind === 'final' && (
+        {final && (
           <SlotButtons portrait={props.portrait} note={failure} buttons={[
             // The game's rounds, kept for good at their own address, open in a new tab.
             { key: 'log', label: <><span>{t.openLog}</span><NewTabMark /></>, primary: false, disabled: kept === null, onClick: () => {
@@ -422,7 +443,7 @@ export function LiveTable(props: LiveTableProps): JSX.Element {
         </div>
       </div>
       <div className="live-said" aria-live="polite"><span key={said.n}>{said.text}</span></div>
-      {props.code !== null && view !== null && (
+      {!preview && props.code !== null && view !== null && (
         <React.Suspense fallback={null}><TableSounds key={props.code} host={props.sounds} code={props.code} view={view} connection={props.connection} steps={steps} at={at} left={shown !== null && shown > last} prompt={prompt} /></React.Suspense>
       )}
     </div>

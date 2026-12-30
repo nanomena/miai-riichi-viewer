@@ -56,6 +56,7 @@ export type { PendingActionState } from './pendingAction';
 export { BOT_NAME } from './bot';
 export {
   createApi,
+  getProtocolIdentity,
   readAsset,
   readPublicJson,
   createSessionStore,

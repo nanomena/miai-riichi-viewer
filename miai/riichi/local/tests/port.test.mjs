@@ -65,6 +65,8 @@ test('portable windows retain the installed origin while only the child receives
       contents: `
         import { createSessionStore } from './miai/ui/src/api.ts';
         import * as sounds from './miai/riichi/frontend/src/sounds/clips.ts';
+        import * as offline from './miai/riichi/frontend/src/offline.ts';
+        window.offline = offline;
         window.seats = createSessionStore('riichi:');
         window.sounds = sounds;
       `,
@@ -82,6 +84,13 @@ test('portable windows retain the installed origin while only the child receives
     await page.addScriptTag({ content: stores });
     await page.evaluate(async () => {
       window.seats.persist('test', { seat: '0', token: 'fixture' });
+      const table = window.offline.tableMemory('protocol', 'test', window.seats.load('test'));
+      await table.keep(8, { seat: 0, turn: 8 });
+      await table.keep(7, { seat: 0, turn: 7 });
+      for (const id of ['main', 'comparison']) {
+        await window.offline.readReview('protocol', id, async () => ({ id, status: 'done', review: { bot_name: id } }));
+      }
+      await window.offline.readReview('protocol', 'unfinished', async () => ({ status: 'running' }));
       window.sounds.storeLevel(42);
       const pon = { name: 'pon.wav', data: new Blob(['clip']) };
       await window.sounds.importPacks([{ id: 'custom', name: 'test', voice: 'single', files: { pon } }]);
@@ -110,6 +119,21 @@ test('portable windows retain the installed origin while only the child receives
       await page.waitForURL(origin + '/');
       await page.waitForSelector('[data-tool=import]');
       await page.addScriptTag({ content: stores });
+      const restored = await page.evaluate(async () => {
+        const { readReview, tableMemory } = window.offline;
+        const misses = [];
+        const read = (protocol, id) => readReview(protocol, id, async () => { misses.push(id); return { status: 'queued' }; });
+        const owner = window.seats.load('test');
+        const table = (protocol, session) => tableMemory(protocol, 'test', session).read();
+        const main = await read('protocol', 'main');
+        const comparison = await read('protocol', 'comparison');
+        await read('protocol', 'unfinished');
+        await read('another', 'main');
+        return [main.review.bot_name, comparison.review.bot_name, misses, await table('protocol', owner),
+          await table('protocol', { ...owner, seat: '1' }), await table('protocol', { ...owner, token: 'another' }),
+          await table('another', owner)];
+      });
+      assert.deepEqual(restored, ['main', 'comparison', ['unfinished', 'main'], { seat: 0, turn: 8 }, null, null, null]);
       const [port, host, body] = await page.evaluate(async () => {
         const response = await fetch('/probe', { method: 'POST', body: JSON.stringify(window.seats.load('test')) });
         return response.json();

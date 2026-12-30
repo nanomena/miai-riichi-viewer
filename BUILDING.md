@@ -36,6 +36,11 @@ The website plays the same sounds from the MP3 files in `miai/riichi/frontend/sr
 ffmpeg -i discard-0.wav -codec:a libmp3lame -b:a 64k -map_metadata -1 -id3v2_version 0 discard-0.mp3
 ```
 
+The browser keeps completed analyses, including each comparison, in IndexedDB under the review ID and page protocol.
+A live table keeps only the last server view for the browser's seat. Reloading can show it while reconnecting, with play disabled until the server answers.
+The desktop app reads its local library and table service directly. The portable profile test reopens the browser stores across process restarts.
+Clearing site data removes these copies and the browser's seats.
+
 The tests exercise local play, resume, editing, review, simulation and take-over with constructed model outputs. They use the native rule and projection libraries. The tests run without an account or a message broker.
 
 After changing a page route or socket declaration, regenerate the desktop contract from the assembled app and then run the test again to check the generated files.

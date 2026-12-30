@@ -14,7 +14,8 @@
 // The Initial Developer of the Original Code is nanomena.
 // All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 // Reserved.
-import { ServerError, createApi } from '@miai/ui';
+import { readReview } from './offline';
+import { ServerError, createApi, getProtocolIdentity } from '@miai/ui';
 import type { RequestHeaders } from '@miai/ui';
 import { desktop } from './desktop';
 import type { BotMode, EditRequest, Paths, ReadLink, RoomMode, TableRequest } from './generated/contract';
@@ -85,7 +86,9 @@ export function getReviewModel(id: string, signal: AbortSignal) {
 }
 
 export function getReview(id: string) {
-  return api('GET /api/reviews/{id}', { params: { id } });
+  const fetchStatus = () => api('GET /api/reviews/{id}', { params: { id } });
+  // The desktop has a local library already. Only a browser needs its own offline copy.
+  return desktop ? fetchStatus() : readReview(getProtocolIdentity(), id, fetchStatus);
 }
 
 /** A table's length: a single hand (East 1 of a hanchan, the game over at its end), East only, or a hanchan. */
