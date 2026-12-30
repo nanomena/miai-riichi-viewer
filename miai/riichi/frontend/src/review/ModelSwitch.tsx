@@ -16,7 +16,8 @@
 // Reserved.
 import React from 'react';
 import { useStrings } from '@miai/ui';
-import { getReviewModel } from '../api';
+import { getReviewModel, unreachable } from '../api';
+import { desktop } from '../desktop';
 import { strings } from '../i18n';
 import type { EditorSelection } from '../editor/useEditorAnalysis';
 import { Tile } from '../board/Tile';
@@ -146,32 +147,70 @@ function menuKeys(event: React.KeyboardEvent, menu: HTMLDivElement, close: () =>
 }
 
 // Keep the table available while looking up the completed readings. A failed lookup is never a legacy verdict.
-function useReviewModels(choices: ModelChoice[]) {
+export function useReviewModels(choices: ModelChoice[]) {
   const ids = choices.flatMap(choice => choice.state === 'ready' && choice.id && !choice.external ? [choice.id] : []).join(',');
   const [previous, setPrevious] = React.useState<ReadonlySet<string>>(new Set());
+  const [answered, setAnswered] = React.useState('');
   const [failed, setFailed] = React.useState(false);
   React.useEffect(() => {
-    const controller = new AbortController();
-    const { signal } = controller;
-    setFailed(false);
-    for (const id of ids.split(',').filter(Boolean)) {
-      void getReviewModel(id, signal).then(({ legacy }) => {
-        if (signal.aborted) return;
-        setPrevious(old => {
-          const next = new Set(old);
-          if (legacy) next.add(id);
-          else next.delete(id);
-          return next;
-        });
-      }, () => { if (!signal.aborted) setFailed(true); });
+    if (!ids) return;
+    let controller: AbortController | undefined;
+    const timers = new Set<number>();
+    function stop() {
+      controller?.abort();
+      for (const timer of timers) window.clearTimeout(timer);
+      timers.clear();
+      setAnswered('');
     }
-    return () => controller.abort();
+    function check() {
+      controller = new AbortController();
+      const { signal } = controller;
+      const waiting = new Set(ids.split(','));
+      const errors = new Set<string>();
+      setFailed(false);
+      async function lookup(id: string): Promise<void> {
+        try {
+          const { legacy } = await getReviewModel(id, signal);
+          if (signal.aborted) return;
+          setPrevious(old => {
+            const next = new Set(old);
+            if (legacy) next.add(id);
+            else next.delete(id);
+            return next;
+          });
+          errors.delete(id);
+        } catch (error) {
+          if (signal.aborted) return;
+          errors.add(id);
+          if (unreachable(error)) {
+            setFailed(true);
+            const timer = window.setTimeout(() => { timers.delete(timer); void lookup(id); }, 3000);
+            timers.add(timer);
+            return;
+          }
+        }
+        setFailed(errors.size > 0);
+        waiting.delete(id);
+        if (!waiting.size) setAnswered(ids);
+      }
+      for (const id of waiting) void lookup(id);
+    }
+    if (desktop || navigator.onLine) check();
+    if (!desktop) {
+      window.addEventListener('offline', stop);
+      window.addEventListener('online', check);
+    }
+    return () => {
+      window.removeEventListener('offline', stop);
+      window.removeEventListener('online', check);
+      stop();
+    };
   }, [ids]);
-  return { isLegacy: (choice: ModelChoice) => choice.state === 'ready' && !choice.external && choice.id !== null && previous.has(choice.id), failed };
+  return { connected: answered === ids, isLegacy: (choice: ModelChoice) => choice.state === 'ready' && !choice.external && choice.id !== null && previous.has(choice.id), failed };
 }
 
 /** Completed analyses switch on click. Only a deliberate hold sends the record to another model. */
-export function ModelSwitch(props: { models: ModelReviews; at: number | null; editorOffers: Offer[] | null; onPreview: (number: number | null) => void }): JSX.Element {
+export function ModelSwitch(props: { versions: ReturnType<typeof useReviewModels>; models: ModelReviews; at: number | null; editorOffers: Offer[] | null; onPreview: (number: number | null) => void }): JSX.Element {
   const t = useStrings(strings);
   const { choices, current, choose, source } = props.models;
   const { onPreview } = props;
@@ -198,7 +237,7 @@ export function ModelSwitch(props: { models: ModelReviews; at: number | null; ed
   React.useLayoutEffect(() => {
     if (open) return () => onPreview(null);
   }, [open, onPreview]);
-  const { isLegacy, failed: modelFailed } = useReviewModels(choices);
+  const { isLegacy, failed: modelFailed } = props.versions;
   const legacy = isLegacy(current);
   const marker = legacy && (
     <svg className="model-legacy" viewBox="0 0 24 24" fill="none" stroke="currentColor"

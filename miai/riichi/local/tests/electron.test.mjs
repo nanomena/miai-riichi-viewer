@@ -239,6 +239,26 @@ async function openTestReview(t) {
   return { page, viewer, data };
 }
 
+test('a gateway outage keeps the review visible until its model lookup recovers', { timeout: 30000 }, async t => {
+  const { page, data } = await openTestReview(t);
+  writeFileSync(join(data, 'legacy'), '0123456789abcdef0123');
+  await page.addInitScript(() => {
+    window.modelLookups = 0;
+    const fetch = window.fetch;
+    window.fetch = async (url, options) => {
+      if (String(url).endsWith('/model') && ++window.modelLookups === 1) return new Response('Bad gateway', { status: 502 });
+      return fetch(url, options);
+    };
+  });
+  await page.reload();
+  await page.waitForSelector('.dcard .dside');
+  await page.waitForSelector('.header-dot-offline');
+  assert.equal(await page.locator('.model-legacy').count(), 0);
+  await page.waitForSelector('.model-legacy');
+  await page.waitForSelector('.header-dot:not(.header-dot-offline)');
+  assert.equal(await page.evaluate(() => window.modelLookups), 2);
+});
+
 test('a legacy analysis keeps its row and can be compared with the same bot today', { timeout: 30000 }, async t => {
   const { page, data } = await openTestReview(t);
   const submissions = join(data, 'resubmitted');

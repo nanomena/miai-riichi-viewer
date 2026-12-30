@@ -24,7 +24,7 @@ import { balancedScore, playersOf, windBlock, viewOf, ROUND_WINDS, roundOf, seat
 import type { Position, frameStops, Target } from './editor';
 import { strings } from '../i18n';
 import type { EditorSelection } from './useEditorAnalysis';
-import { ModelPicker, ModelSwitch } from '../review/ModelSwitch';
+import { ModelPicker, ModelSwitch, useReviewModels } from '../review/ModelSwitch';
 import type { ModelReviews } from '../review/models';
 
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
@@ -229,6 +229,7 @@ export function EditorControls(props: {
     <button type="button" className="action-btn" aria-keyshortcuts={key} disabled={!run} onClick={() => run?.()}>{label}</button>
   );
   const { moves, models } = props;
+  const versions = useReviewModels(models?.choices ?? []);
   const move = (target: Target | undefined) => target && moves ? () => moves.frame(target) : null;
   return (
     <div className="nav edit-controls">
@@ -237,7 +238,7 @@ export function EditorControls(props: {
       <button type="button" className="action-btn" aria-pressed={!p.east} aria-label={`${t.gameLength} ${t.hanchan}`}
         onClick={() => props.onGame(setGame(p, { east: false }))}>{t.hanchan}</button>
       {models === null ? <ModelPicker selection={props.selection} busy={props.filling !== null} />
-        : <ModelSwitch models={models} onPreview={props.onPreview} at={props.decisionAt} editorOffers={props.selection.offers} />}
+        : <ModelSwitch versions={versions} models={models} onPreview={props.onPreview} at={props.decisionAt} editorOffers={props.selection.offers} />}
       {/* One place for the analysis and the way back to editing: 分析 shows it, 编辑 leaves it. */}
       {props.models !== null
         ? <button type="button" className="action-btn" onClick={props.onEdit}>{t.navEdit}</button>
